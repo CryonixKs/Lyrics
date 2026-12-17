@@ -15,8 +15,9 @@ Atajos GLOBALES (Windows, funcionan dentro de un juego):
   Ctrl+Alt+M ....... modo mini
   Ctrl+Alt+H ....... ocultar / mostrar
 
-Con la ventana seleccionada: M mini, T anclar, F pantalla completa,
-← → ajustar la letra, Esc salir. También hay un icono junto al reloj.
+Atajos globales: Ctrl+Alt+P/N/B/M/H/T/F y Ctrl+Alt+←/→; Ctrl+Shift+V.
+Con Lyrics seleccionada: ↑/↓ o +/- ajustan solo el volumen de Spotify.
+Esc cierra la app. También hay un icono junto al reloj.
 
 Prueba sin Spotify:  python letras_spotify.py --demo
 """
@@ -28,6 +29,8 @@ import queue
 import re
 import subprocess
 import sys
+import tempfile
+import shutil
 import threading
 import time
 from dataclasses import dataclass
@@ -37,8 +40,23 @@ import requests
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QPolygonF)
-from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QSystemTrayIcon, QWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
+
+
+# Versión instalada y endpoint público del manifiesto de actualizaciones.
+APP_VERSION = "1.0.1"
+UPDATE_MANIFEST_URL = (
+    "https://raw.githubusercontent.com/CryonixKs/Lyrics/main/version.json"
+)
+
+
+def version_tuple(value):
+    """Convierte versiones numéricas como 1.2.3 en una tupla comparable."""
+    parts = re.findall(r"\d+", str(value or ""))
+    if not parts:
+        raise ValueError("Formato de versión inválido")
+    return tuple(int(part) for part in parts)
 
 
 def resource_path(relative_path):
@@ -267,7 +285,11 @@ def fetch_lyrics(track):
     return [], False, "No encontré la letra de esta canción"
 
 
-HOTKEYS = {"P": "play", "N": "next", "B": "prev", "V": "touch", "M": "mini", "H": "hide"}
+HOTKEYS = {
+    "P": "play", "N": "next", "B": "prev", "V": "touch",
+    "M": "mini", "H": "hide", "T": "pin", "F": "fullscreen",
+    "LEFT": "offset_back", "RIGHT": "offset_forward",
+}
 
 
 def listen_hotkeys(emit, failed):
@@ -279,21 +301,152 @@ def listen_hotkeys(emit, failed):
     for number, (letter, _) in enumerate(actions):
         # 0x0001 Alt | 0x0002 Ctrl | 0x0004 Shift | 0x4000 sin repetición
         extra = 0x0004 if letter == "V" else 0x0001
-        if not user32.RegisterHotKey(None, number, 0x0002 | extra | 0x4000, ord(letter)):
+        vk = {"LEFT": 0x25, "RIGHT": 0x27}.get(letter, ord(letter))
+        if not user32.RegisterHotKey(None, number, 0x0002 | extra | 0x4000, vk):
+            shown = "←" if letter == "LEFT" else "→" if letter == "RIGHT" else letter
             name = "Ctrl+Shift+" if letter == "V" else "Ctrl+Alt+"
-            failed(f"{name}{letter} ya lo usa otro programa")
+            failed(f"{name}{shown} ya lo usa otro programa")
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
         if msg.message == 0x0312:  # WM_HOTKEY
             emit(actions[msg.wParam][1])
 
 
+class SpotifyVolumeController:
+    """Controla exclusivamente la sesión de audio de Spotify en Windows."""
+    def __init__(self):
+        self.available = sys.platform == "win32"
+
+    @staticmethod
+    def _session_is_spotify(session):
+        # Pycaw no siempre expone Process; el PID y los metadatos de sesión
+        # permiten reconocer también sesiones cuyo objeto Process es None.
+        candidates = []
+        for attr in ("DisplayName", "IconPath", "Identifier"):
+            try:
+                value = getattr(session, attr, "")
+                if value:
+                    candidates.append(str(value).lower())
+            except Exception:
+                pass
+        try:
+            process = getattr(session, "Process", None)
+            if process is not None:
+                candidates.append(str(process.name()).lower())
+        except Exception:
+            pass
+        try:
+            pid = int(getattr(session, "ProcessId", 0) or 0)
+            if pid:
+                import psutil
+                candidates.append(psutil.Process(pid).name().lower())
+        except Exception:
+            pass
+        return any("spotify" in item for item in candidates)
+
+    def _session(self):
+        if not self.available:
+            return None
+        try:
+            from pycaw.pycaw import AudioUtilities
+            sessions = AudioUtilities.GetAllSessions()
+            for session in sessions:
+                if self._session_is_spotify(session):
+                    return session
+        except Exception as exc:
+            print("No se pudieron enumerar las sesiones de audio:", exc, file=sys.stderr)
+        return None
+
+    def get(self):
+        session = self._session()
+        if session is None:
+            return None
+        try:
+            return max(0.0, min(1.0, float(session.SimpleAudioVolume.GetMasterVolume())))
+        except Exception as exc:
+            print("No se pudo leer el volumen de Spotify:", exc, file=sys.stderr)
+            return None
+
+    def set(self, value):
+        session = self._session()
+        if session is None:
+            return False
+        try:
+            session.SimpleAudioVolume.SetMasterVolume(max(0.0, min(1.0, float(value))), None)
+            return True
+        except Exception as exc:
+            print("No se pudo cambiar el volumen de Spotify:", exc, file=sys.stderr)
+            return False
+
+
+class LoopbackAudioCapture:
+    """Captura el audio de salida de Windows y calcula bandas FFT normalizadas."""
+    def __init__(self, on_levels):
+        self.on_levels = on_levels
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True, name="LyricsAudioCapture")
+        self.started = False
+        self.error = None
+
+    def start(self):
+        if not self.started:
+            self.started = True
+            self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+
+    def _run(self):
+        try:
+            import numpy as np
+            import soundcard as sc
+            speaker = sc.default_speaker()
+            if speaker is None:
+                raise RuntimeError("Windows no devolvió un dispositivo de salida predeterminado")
+            # El nombre es el identificador esperado por soundcard en Windows.
+            loopback = sc.get_microphone(id=str(speaker.name), include_loopback=True)
+            if loopback is None:
+                raise RuntimeError("No se encontró el dispositivo WASAPI loopback")
+            smooth = np.full(32, 0.025, dtype=float)
+            with loopback.recorder(samplerate=22050, channels=2, blocksize=1024) as recorder:
+                while not self.stop_event.is_set():
+                    samples = recorder.record(numframes=2048)
+                    if samples is None or len(samples) == 0:
+                        continue
+                    mono = np.asarray(samples, dtype=float).mean(axis=1)
+                    rms = float(np.sqrt(np.mean(mono * mono)))
+                    if rms < 0.00015:
+                        target = np.full(32, 0.025, dtype=float)
+                    else:
+                        window = np.hanning(len(mono))
+                        spectrum = np.abs(np.fft.rfft(mono * window))
+                        # Omitimos DC y repartimos las frecuencias audibles en 32 bandas.
+                        bins = spectrum[2:]
+                        chunks = np.array_split(bins[:min(len(bins), 900)], 32)
+                        target = np.array([
+                            float(np.sqrt(np.mean(chunk * chunk))) if len(chunk) else 0.0
+                            for chunk in chunks
+                        ])
+                        peak = max(float(target.max()), 1e-9)
+                        target = np.clip((target / peak) ** 0.65 * min(1.0, rms * 18.0), 0.025, 1.0)
+                    smooth = np.maximum(target, smooth * 0.72)
+                    smooth = smooth * 0.82 + target * 0.18
+                    self.on_levels(smooth.tolist())
+        except Exception as exc:
+            self.error = str(exc)
+            print("Visualizador de audio no disponible:", exc, file=sys.stderr)
+            self.on_levels(None)
+
+
 class Signals(QObject):
+    audio_levels = Signal(object)
     action = Signal(str)
     notice = Signal(str)
     track = Signal(object)
     lyrics = Signal(object, object, bool, str)
     error = Signal(str)
+    update_check = Signal(object)
+    update_download = Signal(object)
 
 
 # ─────────────────────────────────── Interfaz ───────────────────────────────────
@@ -334,9 +487,31 @@ class LyricsWindow(QWidget):
             "darkening": 0.45, "background_blur": 0.35,
             "animation_enabled": True, "accent": "#e879d5",
             "appearance": "Sakura", "no_background": False,
-            "canvas_enabled": True
+            "canvas_enabled": True, "canvas_video_path": "",
+            "spotify_volume": 1.0, "window_geometry": None,
+            "mini_transition": True
         }
+        self._volume_control_touched = False
         self.load_settings()
+        self.volume_controller = SpotifyVolumeController()
+        self.audio_levels = [0.04] * 32
+        self.audio_capture = LoopbackAudioCapture(self.signals_audio_callback) if sys.platform == "win32" else None
+        self.mini_line_index = None
+        self.mini_previous_line = ""
+        self.mini_transition_started = 0.0
+        self.mini_current_line = ""
+        self.spotify_volume = float(self.settings.get("spotify_volume", 1.0))
+        self._volume_applied = False
+        if not self._volume_control_touched:
+            current_volume = self.volume_controller.get()
+            if current_volume is not None:
+                self.spotify_volume = current_volume
+        saved_geometry = self.settings.get("window_geometry")
+        if isinstance(saved_geometry, list) and len(saved_geometry) == 4:
+            try:
+                self.setGeometry(*[int(v) for v in saved_geometry])
+            except (TypeError, ValueError):
+                pass
 
         # Canvas fijo: un único vídeo local para todas las canciones.
         # Coloca el archivo en assets/canvas.mp4.
@@ -369,13 +544,22 @@ class LyricsWindow(QWidget):
         self.visualizer_phase = 0.0
         self.drag_setting = None
         self._settings_hitboxes = {}
+        self.update_status = "Aún no se ha comprobado si hay actualizaciones."
+        self._update_check_running = False
+        self._update_download_running = False
+        self.available_update = None
 
         self.signals = Signals()
+        self.signals.audio_levels.connect(self.set_audio_levels)
+        if self.audio_capture:
+            self.audio_capture.start()
         self.signals.track.connect(self.on_track)
         self.signals.lyrics.connect(self.on_lyrics)
         self.signals.error.connect(self.on_error)
         self.signals.action.connect(self.do)
         self.signals.notice.connect(self.notify)
+        self.signals.update_check.connect(self.on_update_check_result)
+        self.signals.update_download.connect(self.on_update_download_result)
         self.make_tray()
         if sys.platform == "win32":
             threading.Thread(target=listen_hotkeys, daemon=True, args=(
@@ -434,7 +618,26 @@ class LyricsWindow(QWidget):
                 self.settings_progress = target
         else:
             self.settings_progress = target
+        if self._volume_control_touched and not self._volume_applied:
+            if self.volume_controller and self.volume_controller.get() is not None:
+                self._volume_applied = self.volume_controller.set(self.spotify_volume)
         self.update()
+
+    def signals_audio_callback(self, levels):
+        # El hilo WASAPI nunca modifica widgets directamente.
+        signals = getattr(self, "signals", None)
+        if signals is not None:
+            signals.audio_levels.emit(levels)
+
+    def set_audio_levels(self, levels):
+        if levels is not None:
+            old = self.audio_levels
+            self.audio_levels = [max(float(v), old[i] * 0.68) for i, v in enumerate(levels)]
+        else:
+            self.audio_levels = [0.025] * 32
+            capture_error = getattr(self.audio_capture, "error", None)
+            if capture_error:
+                self.notify("No se pudo capturar el audio: " + str(capture_error)[:90])
 
     # ── datos ──
     def poll(self):
@@ -461,6 +664,14 @@ class LyricsWindow(QWidget):
             self.commands.put(action)
         elif action == "mini":
             self.set_mini(not self.mini)
+        elif action == "fullscreen":
+            self.toggle_fullscreen()
+        elif action == "offset_back":
+            self.offset -= 0.25
+            self.notify(f"Ajuste de letra: {self.offset:+.2f} s")
+        elif action == "offset_forward":
+            self.offset += 0.25
+            self.notify(f"Ajuste de letra: {self.offset:+.2f} s")
         elif action == "pin":
             self.pinned = not self.pinned
             self.apply_flags()
@@ -703,14 +914,34 @@ class LyricsWindow(QWidget):
             following = self.lines[i + 1][1] if i + 1 < len(self.lines) else ""
         elif self.lines:
             current = "Letra sin sincronizar: usa el modo grande"
+        if current != self.mini_current_line:
+            if self.mini_current_line:
+                self.mini_previous_line = self.mini_current_line
+            self.mini_current_line = current
+            self.mini_transition_started = time.monotonic()
         box = QRectF(18, 32, w - 36, h - 98)
         size = 21
         while size > 11 and QFontMetrics(self.font_px(size, QFont.Bold)).boundingRect(
                 box.toRect(), Qt.TextWordWrap, current).height() > box.height():
             size -= 1
+        progress = min(1.0, (time.monotonic() - self.mini_transition_started) / 0.32)
+        if not self.settings.get("mini_transition", True):
+            progress = 1.0
+        p.save()
+        if self.mini_previous_line and progress < 1.0:
+            p.setOpacity(1.0 - progress)
+            old_box = box.translated(0, -14 * progress)
+            p.setFont(self.font_px(size, QFont.Bold))
+            p.setPen(QColor(255, 255, 255, 180))
+            p.drawText(old_box, Qt.AlignCenter | Qt.TextWordWrap, self.mini_previous_line)
+        p.setOpacity(progress)
+        new_box = box.translated(0, 14 * (1.0-progress))
         p.setFont(self.font_px(size, QFont.Bold))
         p.setPen(Qt.white)
-        p.drawText(box, Qt.AlignCenter | Qt.TextWordWrap, current)
+        p.drawText(new_box, Qt.AlignCenter | Qt.TextWordWrap, current)
+        p.restore()
+        if progress >= 1.0:
+            self.mini_previous_line = ""
         font = self.font_px(12)
         p.setFont(font)
         p.setPen(QColor(255, 255, 255, 105))
@@ -830,6 +1061,7 @@ class LyricsWindow(QWidget):
                 data = json.load(f)
             if isinstance(data, dict):
                 self.settings.update({k: v for k, v in data.items() if k in self.settings})
+                self._volume_control_touched = "spotify_volume" in data
         except (OSError, ValueError, TypeError):
             pass
 
@@ -853,6 +1085,12 @@ class LyricsWindow(QWidget):
             self.accent = QColor(palette.get(value, "#e879d5"))
         if key == "canvas_enabled":
             self.update_canvas_playback()
+        if key == "spotify_volume":
+            self._volume_control_touched = True
+            self.spotify_volume = max(0.0, min(1.0, float(value)))
+            self._volume_applied = self.volume_controller.set(self.spotify_volume)
+            if not self._volume_applied:
+                self.notify("No se detectó la sesión de audio de Spotify. Reproduce una canción en la app de escritorio.")
         if key == "background_blur" and self.cover is not None:
             self.rebuild_backdrop()
         temporary_background_keys = {"background_blur", "darkening", "background_opacity"}
@@ -860,37 +1098,209 @@ class LyricsWindow(QWidget):
             self.save_settings()
         self.update()
 
+    def check_for_updates(self, silent=True):
+        """Consulta version.json en segundo plano sin bloquear la interfaz."""
+        if self._update_check_running:
+            if not silent:
+                self.notify("Ya estoy buscando actualizaciones…")
+            return
+        self._update_check_running = True
+        self.update_status = "Comprobando GitHub…"
+        self.update()
+
+        def worker():
+            result = {"ok": False, "silent": silent, "error": "No se pudo conectar con GitHub."}
+            try:
+                response = requests.get(
+                    UPDATE_MANIFEST_URL,
+                    timeout=8,
+                    headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
+                )
+                response.raise_for_status()
+                manifest = response.json()
+                if not isinstance(manifest, dict):
+                    raise ValueError("El manifiesto de GitHub no tiene un formato válido.")
+                latest = str(manifest.get("version", "")).strip()
+                latest_tuple = version_tuple(latest)
+                current_tuple = version_tuple(APP_VERSION)
+                result = {
+                    "ok": True,
+                    "silent": silent,
+                    "current_version": APP_VERSION,
+                    "latest_version": latest,
+                    "has_update": latest_tuple > current_tuple,
+                    "download_url": str(manifest.get("download_url", "")).strip(),
+                    "sha256": str(manifest.get("sha256", "")).strip().lower(),
+                    "release_notes": str(manifest.get("release_notes", "")).strip(),
+                }
+            except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+                result = {"ok": False, "silent": silent, "error": str(exc) or "Respuesta inválida de GitHub."}
+            except Exception as exc:
+                result = {"ok": False, "silent": silent, "error": str(exc)}
+            self.signals.update_check.emit(result)
+
+        threading.Thread(target=worker, daemon=True, name="LyricsUpdateCheck").start()
+
+    def on_update_check_result(self, result):
+        self._update_check_running = False
+        if not result.get("ok"):
+            self.update_status = "No se pudo comprobar: " + result.get("error", "Error desconocido")
+            if not result.get("silent"):
+                self.notify("No se pudo conectar con GitHub")
+            self.update()
+            return
+
+        latest = result["latest_version"]
+        if result["has_update"]:
+            self.available_update = result
+            if result.get("download_url") and re.fullmatch(r"[a-f0-9]{64}", result.get("sha256", "")):
+                self.update_status = f"Lyrics {latest} disponible. Pulsa «Instalar actualización»."
+            else:
+                self.update_status = f"Lyrics {latest} detectado, pero falta el ZIP o su SHA-256 en version.json."
+            self.notify(f"Hay una actualización: Lyrics {latest}")
+            notes = result.get("release_notes")
+            if notes:
+                print("Novedades de Lyrics:", notes)
+        else:
+            self.available_update = None
+            self.update_status = f"Lyrics está actualizado · versión {APP_VERSION}"
+            if not result.get("silent"):
+                self.notify("Lyrics ya está actualizado")
+        self.update()
+
+    def download_update(self):
+        """Descarga y verifica el ZIP de actualización en un hilo secundario."""
+        update = self.available_update
+        if not update or self._update_download_running:
+            return
+        url = update.get("download_url", "")
+        expected_hash = update.get("sha256", "")
+        if not url.startswith("https://") or not re.fullmatch(r"[a-f0-9]{64}", expected_hash):
+            self.notify("El Release todavía no tiene una descarga o SHA-256 válido.")
+            return
+
+        self._update_download_running = True
+        self.update_status = f"Descargando Lyrics {update['latest_version']}…"
+        self.notify("Descargando actualización…")
+        self.update()
+
+        def worker():
+            result = {"ok": False, "error": "No se pudo descargar la actualización."}
+            try:
+                response = requests.get(url, timeout=(10, 90), stream=True)
+                response.raise_for_status()
+                temp_dir = os.path.join(os.environ.get("TEMP", os.path.expanduser("~")), "LyricsUpdates")
+                os.makedirs(temp_dir, exist_ok=True)
+                safe_version = re.sub(r"[^A-Za-z0-9._-]", "_", update["latest_version"])
+                archive_path = os.path.join(temp_dir, f"Lyrics-{safe_version}.zip")
+                digest = __import__("hashlib").sha256()
+                with open(archive_path + ".part", "wb") as output:
+                    for chunk in response.iter_content(chunk_size=1024 * 256):
+                        if chunk:
+                            output.write(chunk)
+                            digest.update(chunk)
+                actual_hash = digest.hexdigest()
+                if actual_hash.lower() != expected_hash.lower():
+                    try:
+                        os.remove(archive_path + ".part")
+                    except OSError:
+                        pass
+                    raise ValueError("La comprobación SHA-256 no coincide. Se canceló la instalación.")
+                os.replace(archive_path + ".part", archive_path)
+                result = {"ok": True, "archive": archive_path}
+            except Exception as exc:
+                result = {"ok": False, "error": str(exc)}
+            self.signals.update_download.emit(result)
+
+        threading.Thread(target=worker, daemon=True, name="LyricsUpdateDownload").start()
+
+    def on_update_download_result(self, result):
+        self._update_download_running = False
+        if not result.get("ok"):
+            self.update_status = "Error al descargar: " + result.get("error", "Error desconocido")
+            self.notify("No se pudo preparar la actualización")
+            self.update()
+            return
+
+        if not getattr(sys, "frozen", False):
+            self.update_status = "La instalación automática solo funciona desde la versión .exe."
+            self.notify("Prueba el actualizador desde Lyrics.exe")
+            self.update()
+            return
+
+        app_dir = os.path.dirname(os.path.abspath(sys.executable))
+        helper = os.path.join(app_dir, "LyricsUpdater.exe")
+        helper_copy = os.path.join(tempfile.gettempdir(), f"LyricsUpdater_{os.getpid()}.exe")
+        command = [helper_copy]
+
+        if not os.path.isfile(helper):
+            self.update_status = "Falta LyricsUpdater. Hay que compilarlo junto con la aplicación."
+            self.notify("No se encontró el instalador auxiliar")
+            self.update()
+            return
+
+        answer = QMessageBox.question(
+            self,
+            "Actualizar Lyrics",
+            "La descarga está verificada. Lyrics se cerrará para instalar la actualización y volverá a abrirse.\n\n"
+            "Tus ajustes y el Canvas personalizado se conservarán. ¿Continuar?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if answer != QMessageBox.Yes:
+            self.update_status = "Actualización descargada y verificada; instalación cancelada."
+            self.update()
+            return
+
+        args = command + [
+            "--pid", str(os.getpid()),
+            "--install-dir", app_dir,
+            "--archive", result["archive"],
+            "--exe", os.path.join(app_dir, "Lyrics.exe"),
+        ]
+        try:
+            # El auxiliar se copia a TEMP para poder renombrar la carpeta de Lyrics
+            # aunque el ejecutable original esté dentro de ella.
+            shutil.copy2(helper, helper_copy)
+            subprocess.Popen(args, cwd=tempfile.gettempdir())
+            self.update_status = "Instalando actualización…"
+            self.tray.hide()
+            QApplication.quit()
+        except OSError as exc:
+            self.update_status = "No se pudo iniciar el instalador: " + str(exc)
+            self.notify("No se pudo iniciar el actualizador")
+            self.update()
+
     def paint_visualizer(self, p, w, t):
         if not self.settings.get("visualizer_enabled", True):
             return
-        playing = bool(self.track and self.track.playing)
         speed = float(self.settings.get("visualizer_speed", 1.0))
-        self.visualizer_phase += (0.035 * speed if playing else 0.006 * speed)
+        self.visualizer_phase += 0.035 * speed
         color = QColor(self.settings.get("visualizer_color", "#e879d5"))
         height = int(self.settings.get("visualizer_height", 34))
         count = max(24, min(90, int((w - 210) / 9)))
         left, right = 184, w - 28
         if right <= left:
             return
+        levels = self.audio_levels
         p.save()
         p.setPen(Qt.NoPen)
         style = self.settings.get("visualizer_style", "Spectrum")
         for i in range(count):
             x = left + (right-left) * i / max(1, count-1)
-            wave = (math.sin(self.visualizer_phase + i*.43) +
-                    .48*math.sin(self.visualizer_phase*.63 - i*.19) +
-                    .22*math.cos(i*.77 + self.visualizer_phase*.31)) / 1.7
-            amp = (0.12 + 0.88 * abs(wave)) if playing else 0.10 + 0.05*abs(wave)
+            band = min(31, int(i * 32 / max(1, count)))
+            amp = max(0.025, min(1.0, levels[band]))
             if style == "Waveform":
-                bar_h = max(2, height * (.12 + .38 * (1 + wave)))
+                bar_h = max(2, height * (0.10 + amp * 0.72))
             elif style == "Particles":
-                bar_h = 3 + (height*.55 if (i*7 + int(self.visualizer_phase*10)) % 11 == 0 else 0)
+                pulse = (i * 7 + int(self.visualizer_phase * 10)) % 11 == 0
+                bar_h = 3 + (height * amp if pulse else height * amp * 0.12)
             elif style == "Minimal":
-                bar_h = max(2, height*.18 + height*.22*amp)
+                bar_h = max(2, height * (0.12 + amp * 0.28))
             else:
                 bar_h = max(2, height * amp)
             c = QColor(color)
-            c.setAlpha(100 + int(130 * amp))
+            c.setAlpha(95 + int(150 * amp))
             p.setBrush(c)
             p.drawRoundedRect(QRectF(x, 43-bar_h, 3.2, bar_h), 1.6, 1.6)
         p.restore()
@@ -946,7 +1356,7 @@ class LyricsWindow(QWidget):
             self._draw_toggle_row(p, "Canvas de vídeo fijo", "canvas_enabled", 510)
             self._draw_toggle_row(p, "Modo sin fondo", "no_background", 550)
         elif cat == "Visualizer Studio":
-            p.drawText(QPointF(34, 270), "Visualizer decorativo")
+            p.drawText(QPointF(34, 270), "Visualizador reactivo al audio del PC")
             self._draw_toggle_row(p, "Activar visualizer", "visualizer_enabled", 296)
             self._draw_setting_row(p, "Altura", "visualizer_height", 8, 58, 344, percent=False)
             self._draw_setting_row(p, "Velocidad", "visualizer_speed", .2, 2.5, 392, percent=False)
@@ -960,12 +1370,17 @@ class LyricsWindow(QWidget):
             p.setPen(Qt.NoPen); p.setBrush(QColor(self.settings.get("visualizer_color", "#e879d5")))
             p.drawRoundedRect(self._settings_hitboxes["color"], 12, 12)
             p.setPen(QColor(35,20,35)); p.drawText(self._settings_hitboxes["color"], Qt.AlignCenter, "Color")
+            self._draw_setting_row(p, "Volumen Spotify", "spotify_volume", 0, 1, 530)
+            p.setFont(self.font_px(10)); p.setPen(QColor(255,255,255,145))
+            p.drawText(QRectF(34, 552, w-68, 24), Qt.TextWordWrap,
+                       "Captura el audio de salida de Windows; puede reaccionar también a otros sonidos.")
         elif cat == "Animation Studio":
             p.drawText(QPointF(34, 270), "Movimiento de la interfaz")
             self._draw_toggle_row(p, "Animaciones suaves", "animation_enabled", 300)
+            self._draw_toggle_row(p, "Transición de Lyrics Mini", "mini_transition", 345)
             p.setFont(self.font_px(11)); p.setPen(QColor(255,255,255,175))
-            p.drawText(QRectF(34, 345, w-68, 55), Qt.TextWordWrap,
-                       "Las transiciones del panel utilizan el temporizador de dibujo existente; no crean temporizadores adicionales.")
+            p.drawText(QRectF(34, 395, w-68, 85), Qt.TextWordWrap,
+                       "Lyrics Mini anima la entrada y salida de cada línea. Las animaciones usan el temporizador de dibujo existente.")
         else:
             p.drawText(QPointF(34, 270), "Apariencia")
             p.setFont(self.font_px(12)); p.setPen(QColor(255,255,255,185))
@@ -973,8 +1388,20 @@ class LyricsWindow(QWidget):
             self._settings_hitboxes["theme"] = QRectF(34, 325, 180, 38)
             p.setPen(Qt.NoPen); p.setBrush(QColor(211,91,190,90)); p.drawRoundedRect(self._settings_hitboxes["theme"], 12, 12)
             p.setPen(Qt.white); p.drawText(self._settings_hitboxes["theme"], Qt.AlignCenter, "Cambiar tema")
-            p.setPen(QColor(255,255,255,145)); p.drawText(QRectF(34, 390, w-68, 50), Qt.TextWordWrap,
+            p.setPen(QColor(255,255,255,145)); p.drawText(QRectF(34, 390, w-68, 38), Qt.TextWordWrap,
                        "Las preferencias se guardan en la carpeta de datos de Lyrics y se aplican inmediatamente.")
+            update_rect = QRectF(34, 445, 190, 38)
+            self._settings_hitboxes["check_updates"] = update_rect
+            p.setPen(Qt.NoPen); p.setBrush(QColor(211, 91, 190, 110))
+            p.drawRoundedRect(update_rect, 12, 12)
+            p.setPen(Qt.white); p.setFont(self.font_px(11, QFont.DemiBold))
+            update_label = "Instalar actualización" if self.available_update else "Buscar actualizaciones"
+            p.drawText(update_rect, Qt.AlignCenter, update_label)
+            p.setPen(QColor(255,255,255,165)); p.setFont(self.font_px(10))
+            p.drawText(QRectF(34, 492, w-68, 48), Qt.TextWordWrap, self.update_status)
+            p.setPen(QColor(255,255,255,115))
+            p.drawText(QRectF(34, 548, w-68, 28), Qt.TextWordWrap,
+                       "Las descargas automáticas se habilitarán cuando publiquemos un Release.")
         p.setPen(QColor(255,255,255,105)); p.setFont(self.font_px(10))
         p.drawText(QRectF(30, h-34, w-60, 18), Qt.AlignLeft | Qt.AlignVCenter,
                    "Lyrics  ·  Configuración integrada")
@@ -1181,7 +1608,7 @@ class LyricsWindow(QWidget):
                         self.settings_category = name.split(":", 1)[1]
                     elif name == "visualizer_enabled":
                         self.set_setting(name, not self.settings.get(name, True))
-                    elif name == "animation_enabled":
+                    elif name in ("animation_enabled", "mini_transition"):
                         self.set_setting(name, not self.settings.get(name, True))
                     elif name == "no_background":
                         self.toggle_no_background()
@@ -1201,7 +1628,12 @@ class LyricsWindow(QWidget):
                         themes = ["Sakura", "Midnight", "Lavender", "Ocean"]
                         current = self.settings.get("appearance", "Sakura")
                         self.set_setting("appearance", themes[(themes.index(current)+1) % len(themes)])
-                    elif name in ("background_blur", "darkening", "background_opacity", "visualizer_height", "visualizer_speed"):
+                    elif name == "check_updates":
+                        if self.available_update:
+                            self.download_update()
+                        else:
+                            self.check_for_updates(silent=False)
+                    elif name in ("background_blur", "darkening", "background_opacity", "visualizer_height", "visualizer_speed", "spotify_volume"):
                         self.drag_setting = name
                         self.update_setting_from_x(name, pt.x())
                     return
@@ -1221,7 +1653,7 @@ class LyricsWindow(QWidget):
     def update_setting_from_x(self, key, x):
         ranges = {"background_blur": (0.0, 1.0), "darkening": (0.0, 1.0),
                   "background_opacity": (0.1, 1.0), "visualizer_height": (8, 58),
-                  "visualizer_speed": (0.2, 2.5)}
+                  "visualizer_speed": (0.2, 2.5), "spotify_volume": (0.0, 1.0)}
         lo, hi = ranges[key]
         left, right = 190, self.width()-90
         value = lo + max(0.0, min(1.0, (x-left)/max(1, right-left))) * (hi-lo)
@@ -1244,8 +1676,12 @@ class LyricsWindow(QWidget):
             self.toggle_fullscreen()
 
     def closeEvent(self, e):
+        self.settings["window_geometry"] = [self.x(), self.y(), self.width(), self.height()]
+        self.save_settings()
         self.tray.hide()
         self.canvas_player.stop()
+        if self.audio_capture:
+            self.audio_capture.stop()
         QApplication.quit()
         e.accept()
 
@@ -1269,6 +1705,12 @@ class LyricsWindow(QWidget):
             self.do("mini")
         elif key == Qt.Key_Space:
             self.do("play")
+        elif key in (Qt.Key_Up, Qt.Key_Plus, Qt.Key_Equal):
+            self.set_setting("spotify_volume", min(1.0, self.spotify_volume + 0.05))
+            self.notify(f"Volumen Spotify: {int(self.spotify_volume * 100)}%")
+        elif key in (Qt.Key_Down, Qt.Key_Minus):
+            self.set_setting("spotify_volume", max(0.0, self.spotify_volume - 0.05))
+            self.notify(f"Volumen Spotify: {int(self.spotify_volume * 100)}%")
         elif key in (Qt.Key_Left, Qt.Key_Right):
             self.offset += 0.25 if key == Qt.Key_Right else -0.25
             self.notify(f"Ajuste de letra: {self.offset:+.2f} s")
@@ -1293,4 +1735,5 @@ if __name__ == "__main__":
         sys.exit(f"Falta una librería de Windows ({e}). Revisa el comando pip de instalación.")
     window = LyricsWindow(reader)
     window.show()
+    QTimer.singleShot(1800, window.check_for_updates)
     sys.exit(app.exec())

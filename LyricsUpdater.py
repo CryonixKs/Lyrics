@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""
+LyricsUpdater: reemplaza de forma segura una instalación PyInstaller onedir.
+Se ejecuta como proceso separado para que Lyrics.exe pueda cerrarse antes
+de sustituir sus archivos.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+
+def wait_for_process(pid, timeout=90):
+    """Espera a que el proceso principal termine."""
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        SYNCHRONIZE = 0x00100000
+        WAIT_OBJECT_0 = 0
+        WAIT_TIMEOUT = 0x00000102
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        handle = kernel32.OpenProcess(SYNCHRONIZE, False, int(pid))
+        if not handle:
+            error = ctypes.get_last_error()
+            if error == 87:  # ERROR_INVALID_PARAMETER: el proceso ya terminó.
+                return
+            raise ctypes.WinError(error)
+        try:
+            result = kernel32.WaitForSingleObject(handle, int(timeout * 1000))
+            if result == WAIT_TIMEOUT:
+                raise TimeoutError("Lyrics sigue abierto; no se pudo completar la actualización.")
+            if result != WAIT_OBJECT_0:
+                raise OSError("Windows no pudo esperar al cierre de Lyrics.")
+        finally:
+            kernel32.CloseHandle(handle)
+    else:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            try:
+                os.kill(int(pid), 0)
+            except OSError:
+                return
+            time.sleep(0.25)
+        raise TimeoutError("Lyrics sigue abierto; no se pudo completar la actualización.")
+
+
+def find_payload(extract_dir):
+    """Acepta ZIP con los archivos directamente o dentro de una carpeta Lyrics/."""
+    root = Path(extract_dir)
+    if (root / "Lyrics.exe").is_file() and (root / "_internal").is_dir():
+        return root
+    candidates = [p for p in root.iterdir() if p.is_dir()]
+    for candidate in candidates:
+        if (candidate / "Lyrics.exe").is_file() and (candidate / "_internal").is_dir():
+            return candidate
+    raise ValueError("El ZIP no contiene Lyrics.exe y la carpeta _internal.")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pid", required=True, type=int)
+    parser.add_argument("--install-dir", required=True)
+    parser.add_argument("--archive", required=True)
+    parser.add_argument("--exe", required=True)
+    args = parser.parse_args()
+
+    install_dir = Path(args.install_dir).resolve()
+    archive = Path(args.archive).resolve()
+    old_exe = Path(args.exe).resolve()
+    if not archive.is_file():
+        raise FileNotFoundError(f"No se encontró el ZIP: {archive}")
+
+    wait_for_process(args.pid)
+
+    work_root = Path(tempfile.mkdtemp(prefix="LyricsUpdater_"))
+    extracted = work_root / "extracted"
+    staged = work_root / "new_install"
+    backup = install_dir.with_name(install_dir.name + "_backup")
+    try:
+        extracted.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive, "r") as zf:
+            # Bloquea rutas absolutas y traversal antes de extraer.
+            for member in zf.infolist():
+                target = (extracted / member.filename).resolve()
+                if target != extracted.resolve() and extracted.resolve() not in target.parents:
+                    raise ValueError("El ZIP contiene una ruta no permitida.")
+            zf.extractall(extracted)
+
+        payload = find_payload(extracted)
+        shutil.copytree(payload, staged)
+
+        # Si el usuario guardó su Canvas personalizado dentro de la carpeta
+        # de instalación, conservarlo en la misma ruta relativa.
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            settings_file = Path(appdata) / "Lyrics" / "settings.json"
+            try:
+                import json
+                settings = json.loads(settings_file.read_text(encoding="utf-8"))
+                canvas_value = settings.get("canvas_video_path", "")
+                if canvas_value:
+                    canvas_file = Path(canvas_value).resolve()
+                    try:
+                        relative_canvas = canvas_file.relative_to(install_dir)
+                    except ValueError:
+                        relative_canvas = None
+                    if relative_canvas and canvas_file.is_file():
+                        destination = staged / relative_canvas
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(canvas_file, destination)
+            except (OSError, ValueError, TypeError):
+                pass
+
+        if backup.exists():
+            shutil.rmtree(backup)
+        os.replace(install_dir, backup)
+        try:
+            os.replace(staged, install_dir)
+        except Exception:
+            os.replace(backup, install_dir)
+            raise
+
+        new_exe = install_dir / "Lyrics.exe"
+        if not new_exe.is_file():
+            # Revertir si el ZIP no dejó la aplicación en su lugar.
+            shutil.rmtree(install_dir, ignore_errors=True)
+            os.replace(backup, install_dir)
+            raise FileNotFoundError("No apareció Lyrics.exe después de extraer la actualización.")
+
+        subprocess.Popen([str(new_exe)], cwd=str(install_dir))
+        # La copia de seguridad se conserva para permitir recuperación manual.
+        print(f"Lyrics actualizado. Copia anterior: {backup}")
+    finally:
+        shutil.rmtree(work_root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"No se pudo actualizar Lyrics: {exc}", file=sys.stderr)
+        input("Presiona Enter para cerrar...")
+        raise
