@@ -33,14 +33,21 @@ class GreetingTests(unittest.TestCase):
 
 
 class SeasonalThemeTests(unittest.TestCase):
-    def test_christmas_theme_is_only_december_24(self):
-        self.assertTrue(is_christmas_day(date(2026, 12, 24)))
-        self.assertFalse(is_christmas_day(date(2026, 12, 23)))
-        self.assertFalse(is_christmas_day(date(2026, 12, 25)))
+    def test_christmas_theme_runs_december_24_through_january_1(self):
+        for day in (
+            date(2026, 12, 24), date(2026, 12, 25), date(2026, 12, 31),
+            date(2027, 1, 1),
+        ):
+            with self.subTest(day=day):
+                self.assertTrue(is_christmas_day(day))
+        for day in (date(2026, 12, 23), date(2027, 1, 2), date(2027, 2, 1)):
+            with self.subTest(day=day):
+                self.assertFalse(is_christmas_day(day))
 
     def test_selected_theme_is_restored_outside_christmas(self):
         self.assertEqual(effective_theme("Sakura", date(2026, 12, 24)), "Christmas")
-        self.assertEqual(effective_theme("Sakura", date(2026, 12, 25)), "Sakura")
+        self.assertEqual(effective_theme("Sakura", date(2027, 1, 1)), "Christmas")
+        self.assertEqual(effective_theme("Sakura", date(2027, 1, 2)), "Sakura")
 
     def test_christmas_accent_is_valid_hex(self):
         self.assertRegex(theme_accent("Christmas"), r"^#[0-9a-fA-F]{6}$")
