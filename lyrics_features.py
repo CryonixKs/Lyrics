@@ -1,5 +1,6 @@
 """Small, dependency-free helpers for Lyrics seasonal UI and tests."""
 from datetime import date, datetime
+from urllib.parse import urlparse
 
 
 def get_greeting(hour=None):
@@ -62,3 +63,25 @@ def format_clock(value=None):
 def frame_interval_ms(animations_enabled=True):
     """30 FPS normally; 15 FPS when optional UI animations are disabled."""
     return 33 if animations_enabled else 66
+
+
+
+def valid_update_download_url(version, url):
+    """Accept only the official versioned Windows ZIP from this repository."""
+    version = str(version or "").strip()
+    if not version or any(not part.isdigit() for part in version.split(".")):
+        return False
+    if len(version.split(".")) < 2 or len(version.split(".")) > 4:
+        return False
+    parsed = urlparse(str(url or "").strip())
+    expected_path = (
+        f"/CryonixKs/Lyrics/releases/download/{version}/"
+        f"Lyrics-{version}-Windows.zip"
+    )
+    return (
+        parsed.scheme == "https"
+        and parsed.netloc.lower() == "github.com"
+        and parsed.path == expected_path
+        and not parsed.query
+        and not parsed.fragment
+    )
