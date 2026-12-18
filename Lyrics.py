@@ -38,6 +38,15 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import requests
+from lyrics_features import (
+    effective_theme as get_effective_theme,
+    format_clock,
+    frame_interval_ms,
+    get_greeting,
+    get_welcome_message,
+    is_christmas_day,
+    theme_accent,
+)
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient)
@@ -46,7 +55,7 @@ from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 
 
 # Versión instalada y endpoint público del manifiesto de actualizaciones.
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.5"
 UPDATE_MANIFEST_URL = (
     "https://raw.githubusercontent.com/CryonixKs/Lyrics/main/version.json"
 )
@@ -635,7 +644,7 @@ class LyricsWindow(QWidget):
             "appearance": "Sakura", "no_background": False,
             "canvas_enabled": True, "canvas_video_path": "",
             "spotify_volume": 1.0, "window_geometry": None,
-            "mini_transition": True,
+            "mini_transition": True, "ambient_animation": True,
             "competitive_corner": "top-right"
         }
         self._volume_control_touched = False
@@ -649,7 +658,11 @@ class LyricsWindow(QWidget):
         self._ping_stop = threading.Event()
         self._last_frame_time = time.monotonic()
         self.display_fps = 0.0
+        self.welcome_started = time.monotonic()
+        self.track_transition_started = 0.0
+        self._seasonal_date = None
         self.load_settings()
+        self.refresh_seasonal_theme(force=True)
         self.volume_controller = SpotifyVolumeController()
         self.audio_levels = [0.04] * 32
         self.audio_capture = LoopbackAudioCapture(self.signals_audio_callback) if sys.platform == "win32" else None
@@ -709,10 +722,11 @@ class LyricsWindow(QWidget):
 
         self.signals = Signals()
         self.signals.audio_levels.connect(self.set_audio_levels)
-        if self.settings.get("spotify_only_capture", False):
-            self.switch_audio_capture(True)
-        elif self.audio_capture:
-            self.audio_capture.start()
+        if self.settings.get("visualizer_enabled", True):
+            if self.settings.get("spotify_only_capture", False):
+                self.switch_audio_capture(True)
+            elif self.audio_capture:
+                self.audio_capture.start()
         self.signals.track.connect(self.on_track)
         self.signals.lyrics.connect(self.on_lyrics)
         self.signals.error.connect(self.on_error)
@@ -732,7 +746,7 @@ class LyricsWindow(QWidget):
         self.top_timer.start()
         threading.Thread(target=self.poll, daemon=True).start()
 
-        self.timer = QTimer(self, interval=16)
+        self.timer = QTimer(self, interval=frame_interval_ms(self.settings.get("animation_enabled", True)))
         self.timer.timeout.connect(self.animation_tick)
         self.settings_target = 0.0
         self.timer.start()
@@ -773,7 +787,22 @@ class LyricsWindow(QWidget):
             self.canvas_player.pause()
         self.update()
 
+    def effective_theme(self):
+        return get_effective_theme(self.settings.get("appearance", "Sakura"))
+
+    def refresh_seasonal_theme(self, force=False):
+        today = datetime.now().date()
+        if force or today != self._seasonal_date:
+            self._seasonal_date = today
+            self.accent = QColor(theme_accent(self.effective_theme()))
+            if hasattr(self, "settings"):
+                self.update()
+
     def animation_tick(self):
+        self.refresh_seasonal_theme()
+        desired_interval = frame_interval_ms(self.settings.get("animation_enabled", True))
+        if self.timer.interval() != desired_interval:
+            self.timer.setInterval(desired_interval)
         target = self.settings_target
         if self.settings.get("animation_enabled", True):
             self.settings_progress += (target - self.settings_progress) * 0.24
@@ -790,7 +819,8 @@ class LyricsWindow(QWidget):
         if elapsed > 0:
             instant = min(240.0, 1.0 / elapsed)
             self.display_fps = instant if not self.display_fps else self.display_fps * 0.82 + instant * 0.18
-        self.update()
+        if self.isVisible():
+            self.update()
 
     def _ping_worker(self):
         """Mide RTT aproximado a Cloudflare; no representa la intensidad de la señal Wi-Fi."""
@@ -1104,6 +1134,7 @@ class LyricsWindow(QWidget):
     def on_lyrics(self, key, lines, synced, message):
         if self.track and self.track.key == key:
             self.lines, self.synced, self.message = lines, synced, message
+            self.track_transition_started = time.monotonic()
             self.layout_key = None
 
     def set_art(self, data):
@@ -1196,9 +1227,36 @@ class LyricsWindow(QWidget):
             p.setPen(Qt.white)
             p.setFont(self.font_px(13, QFont.DemiBold))
             p.drawText(box, Qt.AlignCenter | Qt.TextWordWrap, self.toast)
+        if not self.mini and not self.competitive_mode:
+            self.paint_welcome(p, w, h)
+
+    def paint_welcome(self, p, w, h):
+        elapsed = time.monotonic() - self.welcome_started
+        duration = 3.1
+        if elapsed >= duration:
+            return
+        fade_in = min(1.0, elapsed / 0.32)
+        fade_out = min(1.0, max(0.0, (duration - elapsed) / 0.55))
+        opacity = max(0.0, min(fade_in, fade_out))
+        p.save()
+        p.setOpacity(opacity)
+        panel = QRectF(w * 0.12, h * 0.36, w * 0.76, 150)
+        p.setPen(QPen(QColor(self.accent.red(), self.accent.green(), self.accent.blue(), 105), 1))
+        p.setBrush(QColor(12, 10, 20, 205))
+        p.drawRoundedRect(panel, 24, 24)
+        title_font = self.font_px(30, QFont.Bold)
+        p.setFont(title_font)
+        p.setPen(Qt.white)
+        p.drawText(QRectF(panel.left()+18, panel.top()+28, panel.width()-36, 48),
+                   Qt.AlignCenter, get_greeting())
+        p.setPen(QColor(255, 255, 255, 190))
+        p.setFont(self.font_px(12, QFont.Medium))
+        p.drawText(QRectF(panel.left()+24, panel.top()+82, panel.width()-48, 42),
+                   Qt.AlignCenter | Qt.TextWordWrap, get_welcome_message())
+        p.restore()
 
     def paint_competitive(self, p, w, h):
-        """Vista compacta: canción, artista, FPS y latencia de red."""
+        """HUD compacto con canción, FPS, ping y reloj local."""
         p.save()
         p.fillRect(self.rect(), QColor(13, 10, 20, 238))
         p.setPen(QPen(QColor(215, 166, 184, 95), 1))
@@ -1214,21 +1272,32 @@ class LyricsWindow(QWidget):
         p.setFont(self.font_px(10, QFont.Medium))
         p.drawText(QRectF(16, 39, max(120, w*0.48), 19), Qt.AlignVCenter,
                    QFontMetrics(self.font_px(10, QFont.Medium)).elidedText(artist, Qt.ElideRight, int(w*0.46)))
+
         split = int(w*0.55)
-        p.setPen(QColor(255,255,255,55))
-        p.drawLine(split, 17, split, h-17)
-        p.setPen(QColor(255,255,255,145))
-        p.setFont(self.font_px(9, QFont.Medium))
-        p.drawText(QRectF(split+12, 12, 70, 16), Qt.AlignCenter, "FPS")
-        p.drawText(QRectF(split+88, 12, 90, 16), Qt.AlignCenter, "PING")
-        p.setPen(QColor(255,255,255,240))
-        p.setFont(self.font_px(17, QFont.Bold))
-        p.drawText(QRectF(split+12, 29, 70, 28), Qt.AlignCenter, str(int(round(self.display_fps))))
-        ping_text = f"{self.network_ping} ms" if self.network_ping is not None else "—"
-        p.drawText(QRectF(split+88, 29, 90, 28), Qt.AlignCenter, ping_text)
+        right_left, right_width = split + 5, max(1, w - split - 12)
+        column_width = right_width / 3
+        for index in (0, 1, 2):
+            x = right_left + column_width * index
+            if index:
+                p.setPen(QColor(255,255,255,45))
+                p.drawLine(int(x), 17, int(x), h-17)
+        labels = ("FPS", "PING", "HORA")
+        values = (
+            str(int(round(self.display_fps))),
+            f"{self.network_ping} ms" if self.network_ping is not None else "—",
+            format_clock(),
+        )
+        for index, (label, value) in enumerate(zip(labels, values)):
+            x = right_left + column_width * index
+            p.setPen(QColor(255,255,255,145))
+            p.setFont(self.font_px(8, QFont.Medium))
+            p.drawText(QRectF(x, 12, column_width, 16), Qt.AlignCenter, label)
+            p.setPen(QColor(255,255,255,240))
+            p.setFont(self.font_px(15 if index == 2 else 17, QFont.Bold))
+            p.drawText(QRectF(x, 29, column_width, 28), Qt.AlignCenter, value)
         p.setPen(QColor(255,255,255,95))
         p.setFont(self.font_px(8))
-        p.drawText(QRectF(w-30, 4, 24, 12), Qt.AlignCenter, "×")
+        p.drawText(QRectF(w-18, 3, 14, 12), Qt.AlignCenter, "×")
         p.restore()
 
     def paint_mini(self, p, w, h):
@@ -1355,7 +1424,8 @@ class LyricsWindow(QWidget):
         if self.settings.get("no_background", False):
             return
         bg_alpha = 1.0 - self.blur_level * 0.82
-        base = QColor("#0d0b14")
+        christmas = is_christmas_day()
+        base = QColor("#101b18" if christmas else "#0d0b14")
         base.setAlphaF(bg_alpha)
         p.fillRect(self.rect(), base)
 
@@ -1384,10 +1454,33 @@ class LyricsWindow(QWidget):
 
             shade = QLinearGradient(0, 0, 0, h)
             dark = int(125 + 90 * float(self.settings.get("darkening", 0.45)))
-            shade.setColorAt(0, QColor(8, 6, 14, int(dark * bg_alpha)))
-            shade.setColorAt(1, QColor(8, 6, 14, int(min(245, dark + 35) * bg_alpha)))
+            if christmas:
+                shade.setColorAt(0, QColor(8, 28, 20, int(dark * bg_alpha)))
+                shade.setColorAt(1, QColor(42, 12, 22, int(min(245, dark + 35) * bg_alpha)))
+            else:
+                shade.setColorAt(0, QColor(8, 6, 14, int(dark * bg_alpha)))
+                shade.setColorAt(1, QColor(8, 6, 14, int(min(245, dark + 35) * bg_alpha)))
             p.fillRect(self.rect(), shade)
+            self.paint_ambient_animation(p, w, h, t, christmas)
         # En modo sin fondo queda únicamente la base translúcida/oscura.
+
+    def paint_ambient_animation(self, p, w, h, t, christmas=False):
+        """Partículas flotantes de bajo coste; nieve automática el 24 de diciembre."""
+        if not christmas and not self.settings.get("ambient_animation", True):
+            return
+        p.save()
+        p.setPen(Qt.NoPen)
+        for index in range(12 if christmas else 8):
+            x = (index * 97 + math.sin(t * 0.32 + index) * 24) % max(1, w)
+            y = (index * 83 + t * (22 + index % 4 * 5)) % max(1, h)
+            if christmas:
+                p.setBrush(QColor(245, 250, 255, 115))
+                radius = 1.5 + (index % 3) * 0.45
+            else:
+                p.setBrush(QColor(self.accent.red(), self.accent.green(), self.accent.blue(), 55))
+                radius = 1.5
+            p.drawEllipse(QPointF(x, y), radius, radius)
+        p.restore()
 
     # ── configuración integrada / visualizer ──
     def load_settings(self):
@@ -1415,9 +1508,18 @@ class LyricsWindow(QWidget):
         if key == "accent":
             self.accent = QColor(value)
         if key == "appearance":
-            palette = {"Sakura": "#e879d5", "Midnight": "#9b8cff",
-                       "Lavender": "#bd9cff", "Ocean": "#70cfe0"}
-            self.accent = QColor(palette.get(value, "#e879d5"))
+            self.refresh_seasonal_theme(force=True)
+        if key == "visualizer_enabled":
+            if value:
+                self.switch_audio_capture(bool(self.settings.get("spotify_only_capture", False)))
+            else:
+                if self.audio_capture:
+                    self.audio_capture.stop()
+                    self.audio_capture = None
+                if self.spotify_audio_capture:
+                    self.spotify_audio_capture.stop()
+                    self.spotify_audio_capture = None
+                self.audio_levels = [0.025] * 32
         if key == "canvas_enabled":
             self.update_canvas_playback()
         if key == "spotify_only_capture":
@@ -1613,7 +1715,8 @@ class LyricsWindow(QWidget):
             return
         speed = float(self.settings.get("visualizer_speed", 1.0))
         self.visualizer_phase += 0.035 * speed
-        color = QColor(self.settings.get("visualizer_color", "#e879d5"))
+        color = QColor(theme_accent("Christmas") if is_christmas_day()
+                       else self.settings.get("visualizer_color", "#e879d5"))
         height = int(self.settings.get("visualizer_height", 34))
         count = max(24, min(90, int((w - 210) / 9)))
         left, right = 184, w - 28
@@ -1716,13 +1819,15 @@ class LyricsWindow(QWidget):
             p.drawText(QPointF(34, 270), "Movimiento de la interfaz")
             self._draw_toggle_row(p, "Animaciones suaves", "animation_enabled", 300)
             self._draw_toggle_row(p, "Transición de Lyrics Mini", "mini_transition", 345)
+            self._draw_toggle_row(p, "Partículas ambientales", "ambient_animation", 390)
             p.setFont(self.font_px(11)); p.setPen(QColor(255,255,255,175))
-            p.drawText(QRectF(34, 395, w-68, 85), Qt.TextWordWrap,
-                       "Lyrics Mini anima la entrada y salida de cada línea. Las animaciones usan el temporizador de dibujo existente.")
+            p.drawText(QRectF(34, 435, w-68, 80), Qt.TextWordWrap,
+                       "Lyrics Mini y los cambios de canción tienen transiciones suaves. Las partículas ambientales son ligeras y se pueden desactivar.")
         else:
             p.drawText(QPointF(34, 270), "Apariencia")
             p.setFont(self.font_px(12)); p.setPen(QColor(255,255,255,185))
-            p.drawText(QPointF(34, 310), "Tema actual: " + str(self.settings.get("appearance", "Sakura")))
+            shown_theme = "Navidad · automático" if is_christmas_day() else str(self.settings.get("appearance", "Sakura"))
+            p.drawText(QPointF(34, 310), "Tema actual: " + shown_theme)
             self._settings_hitboxes["theme"] = QRectF(34, 325, 180, 38)
             p.setPen(Qt.NoPen); p.setBrush(QColor(211,91,190,90)); p.drawRoundedRect(self._settings_hitboxes["theme"], 12, 12)
             p.setPen(Qt.white); p.drawText(self._settings_hitboxes["theme"], Qt.AlignCenter, "Cambiar tema")
@@ -1835,6 +1940,10 @@ class LyricsWindow(QWidget):
             text = QFontMetrics(font).elidedText(text, Qt.ElideRight, int(width))
             p.drawText(QRectF(x, y, width, size * 1.6), Qt.AlignLeft | Qt.AlignVCenter, text)
 
+        p.setFont(self.font_px(14, QFont.DemiBold))
+        p.setPen(QColor(255, 255, 255, 175))
+        p.drawText(QRectF(w - 145, 10, 66, 28), Qt.AlignCenter, format_clock())
+
         p.setFont(self.font_px(18))
         p.setPen(QColor(255, 255, 255, 130))
         p.drawText(QRectF(w - 70, 10, 28, 28), Qt.AlignCenter, "–")
@@ -1893,7 +2002,11 @@ class LyricsWindow(QWidget):
             else:
                 alpha, scale = max(40, 125 - abs(i - active) * 24), 1.0
             q.save()
-            q.translate(margin, sy + height / 2)
+            transition = 1.0
+            if i == active and self.settings.get("animation_enabled", True) and self.track_transition_started:
+                transition = min(1.0, max(0.0, (time.monotonic() - self.track_transition_started) / 0.34))
+            q.setOpacity(transition)
+            q.translate(margin, sy + height / 2 + (1.0-transition) * 9)
             q.scale(scale, scale)
             box = QRectF(0, -height / 2, width, height)
             if i == active:  # resplandor del color de la portada
@@ -1962,7 +2075,7 @@ class LyricsWindow(QWidget):
                         self.settings_category = name.split(":", 1)[1]
                     elif name in ("visualizer_enabled", "spotify_only_capture"):
                         self.set_setting(name, not self.settings.get(name, name == "visualizer_enabled"))
-                    elif name in ("animation_enabled", "mini_transition"):
+                    elif name in ("animation_enabled", "mini_transition", "ambient_animation"):
                         self.set_setting(name, not self.settings.get(name, True))
                     elif name == "no_background":
                         self.toggle_no_background()
