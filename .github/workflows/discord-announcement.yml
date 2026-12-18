@@ -1,0 +1,88 @@
+name: Announce Lyrics release on Discord
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    name: Send release embed to Discord
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Publish Discord announcement
+        uses: actions/github-script@v7
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        with:
+          script: |
+            const webhook = process.env.DISCORD_WEBHOOK_URL;
+            if (!webhook) {
+              core.setFailed(
+                "Missing DISCORD_WEBHOOK_URL. Add it in Settings > Secrets and variables > Actions."
+              );
+              return;
+            }
+
+            const release = context.payload.release;
+            const tag = release.tag_name || "Nueva versión";
+            const assets = release.assets || [];
+            const windowsZip = assets.find(asset =>
+              /windows.*\.zip$/i.test(asset.name) ||
+              /^Lyrics-.*-Windows\.zip$/i.test(asset.name)
+            );
+
+            const downloadUrl = windowsZip?.browser_download_url || release.html_url;
+            const notes = (release.body || "Ya está disponible una nueva actualización de Lyrics.")
+              .trim()
+              .slice(0, 3500);
+
+            const embed = {
+              title: `Lyrics ${tag} — Actualización disponible ♡`,
+              url: release.html_url,
+              description: notes,
+              color: 16089643,
+              fields: [
+                {
+                  name: "⬇️ Descargar para Windows",
+                  value: `[Descargar Lyrics ${tag}](${downloadUrl})`,
+                  inline: false
+                },
+                {
+                  name: "📦 Versión",
+                  value: tag,
+                  inline: true
+                },
+                {
+                  name: "💻 Plataforma",
+                  value: "Windows 10/11 · 64 bits",
+                  inline: true
+                }
+              ],
+              footer: {
+                text: "Lyrics • Desarrollado por Cryonix"
+              },
+              timestamp: release.published_at || new Date().toISOString()
+            };
+
+            const response = await fetch(webhook, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                username: "Lyrics Updates",
+                embeds: [embed],
+                allowed_mentions: { parse: [] }
+              })
+            });
+
+            if (!response.ok) {
+              const details = await response.text();
+              core.setFailed(`Discord webhook returned ${response.status}: ${details}`);
+              return;
+            }
+
+            core.info(`Discord announcement sent for release ${tag}.`);
