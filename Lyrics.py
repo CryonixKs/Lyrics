@@ -474,13 +474,15 @@ class SpotifyProcessAudioCapture:
 
         while not self.stop_event.is_set():
             try:
-                target = cspa.find_app("Spotify", scope="tree", wait_timeout_ms=1200)
-                converter = cspa.OutputConverter(rate=22050, channels=2, sample_format="f32")
+                # find_app resuelve Spotify y agrupa sus procesos auxiliares cuando el backend lo permite.
+                target = cspa.find_app("Spotify")
+                converter = cspa.OutputConverter(
+                    rate=22050, channels=2, sample_format=cspa.SampleType.F32
+                )
                 with cspa.capture(
                     target,
                     output_converter=converter,
                     silence_on_idle=True,
-                    request_permissions=False,
                 ) as stream:
                     reported_error = None
                     self.error = None
