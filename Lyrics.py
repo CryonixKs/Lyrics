@@ -295,23 +295,74 @@ HOTKEYS = {
 
 
 def listen_hotkeys(emit, failed):
-    """Atajos Ctrl+Alt+letra que funcionan aunque otra ventana tenga el foco."""
+    """Registra y escucha atajos globales de Windows en un hilo dedicado."""
     import ctypes
     from ctypes import wintypes
-    user32 = ctypes.windll.user32
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.RegisterHotKey.argtypes = (
+        wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT
+    )
+    user32.RegisterHotKey.restype = wintypes.BOOL
+    user32.UnregisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.UnregisterHotKey.restype = wintypes.BOOL
+    user32.PeekMessageW.argtypes = (
+        ctypes.POINTER(wintypes.MSG), wintypes.HWND,
+        wintypes.UINT, wintypes.UINT, wintypes.UINT
+    )
+    user32.PeekMessageW.restype = wintypes.BOOL
+    user32.GetMessageW.argtypes = (
+        ctypes.POINTER(wintypes.MSG), wintypes.HWND,
+        wintypes.UINT, wintypes.UINT
+    )
+    user32.GetMessageW.restype = ctypes.c_int
+
     actions = list(HOTKEYS.items())
-    for number, (letter, _) in enumerate(actions):
-        # 0x0001 Alt | 0x0002 Ctrl | 0x0004 Shift | 0x4000 sin repetición
-        extra = 0x0004 if letter == "V" else 0x0001
-        vk = {"LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28}.get(letter, ord(letter) if len(letter) == 1 else 0)
-        if not user32.RegisterHotKey(None, number, 0x0002 | extra | 0x4000, vk):
-            shown = "←" if letter == "LEFT" else "→" if letter == "RIGHT" else letter
-            name = "Ctrl+Shift+" if letter == "V" else "Ctrl+Alt+"
-            failed(f"{name}{shown} ya lo usa otro programa")
+    registered = []
+    labels = {
+        "LEFT": "←", "RIGHT": "→", "UP": "↑", "DOWN": "↓"
+    }
+
+    # Fuerza la creación de la cola de mensajes de este hilo antes de registrar.
     msg = wintypes.MSG()
-    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        if msg.message == 0x0312:  # WM_HOTKEY
-            emit(actions[msg.wParam][1])
+    user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, 0x0000)
+
+    try:
+        for number, (key, _) in enumerate(actions):
+            modifiers = 0x0002 | (0x0004 if key == "V" else 0x0001)
+            vk = {
+                "LEFT": 0x25, "UP": 0x26,
+                "RIGHT": 0x27, "DOWN": 0x28,
+            }.get(key, ord(key) if len(key) == 1 else 0)
+
+            if user32.RegisterHotKey(None, number, modifiers | 0x4000, vk):
+                registered.append(number)
+            else:
+                error = ctypes.get_last_error()
+                shown = labels.get(key, key)
+                combo = "Ctrl+Shift+" if key == "V" else "Ctrl+Alt+"
+                failed(f"No se pudo activar {combo}{shown} (error de Windows {error})")
+
+        if registered:
+            failed(f"Atajos globales activos: {len(registered)}/{len(actions)}")
+        else:
+            failed("Windows no permitió activar ningún atajo global de Lyrics")
+
+        while True:
+            result = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+            if result <= 0:
+                if result == -1:
+                    failed(f"Error al escuchar atajos (Windows {ctypes.get_last_error()})")
+                break
+            if msg.message == 0x0312:  # WM_HOTKEY
+                hotkey_id = int(msg.wParam)
+                if 0 <= hotkey_id < len(actions) and hotkey_id in registered:
+                    emit(actions[hotkey_id][1])
+    except Exception as exc:
+        failed(f"Error del sistema de atajos: {exc}")
+    finally:
+        for hotkey_id in registered:
+            user32.UnregisterHotKey(None, hotkey_id)
 
 
 class SpotifyVolumeController:
