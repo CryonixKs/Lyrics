@@ -39,13 +39,13 @@ from datetime import datetime, timezone
 import requests
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
-                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF)
+                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 
 
 # Versión instalada y endpoint público del manifiesto de actualizaciones.
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.3"
 UPDATE_MANIFEST_URL = (
     "https://raw.githubusercontent.com/CryonixKs/Lyrics/main/version.json"
 )
@@ -287,7 +287,7 @@ def fetch_lyrics(track):
 
 HOTKEYS = {
     "P": "play", "N": "next", "B": "prev", "V": "touch",
-    "M": "mini", "H": "hide", "T": "pin", "F": "fullscreen",
+    "M": "mini", "H": "hide", "T": "pin", "F": "fullscreen", "C": "competitive",
     "LEFT": "offset_back", "RIGHT": "offset_forward",
 }
 
@@ -301,7 +301,7 @@ def listen_hotkeys(emit, failed):
     for number, (letter, _) in enumerate(actions):
         # 0x0001 Alt | 0x0002 Ctrl | 0x0004 Shift | 0x4000 sin repetición
         extra = 0x0004 if letter == "V" else 0x0001
-        vk = {"LEFT": 0x25, "RIGHT": 0x27}.get(letter, ord(letter))
+        vk = 0x25 if letter == "LEFT" else 0x27 if letter == "RIGHT" else ord(letter)
         if not user32.RegisterHotKey(None, number, 0x0002 | extra | 0x4000, vk):
             shown = "←" if letter == "LEFT" else "→" if letter == "RIGHT" else letter
             name = "Ctrl+Shift+" if letter == "V" else "Ctrl+Alt+"
@@ -447,6 +447,7 @@ class Signals(QObject):
     error = Signal(str)
     update_check = Signal(object)
     update_download = Signal(object)
+    ping = Signal(object)
 
 
 # ─────────────────────────────────── Interfaz ───────────────────────────────────
@@ -489,9 +490,20 @@ class LyricsWindow(QWidget):
             "appearance": "Sakura", "no_background": False,
             "canvas_enabled": True, "canvas_video_path": "",
             "spotify_volume": 1.0, "window_geometry": None,
-            "mini_transition": True
+            "mini_transition": True,
+            "competitive_corner": "top-right"
         }
         self._volume_control_touched = False
+        self.competitive_mode = False
+        self.competitive_geometry = None
+        self.competitive_screen = None
+        # Conserva el estado anterior para restaurarlo al salir del HUD.
+        self._competitive_previous_pin = None
+        self._competitive_previous_through = None
+        self.network_ping = None
+        self._ping_stop = threading.Event()
+        self._last_frame_time = time.monotonic()
+        self.display_fps = 0.0
         self.load_settings()
         self.volume_controller = SpotifyVolumeController()
         self.audio_levels = [0.04] * 32
@@ -560,6 +572,9 @@ class LyricsWindow(QWidget):
         self.signals.notice.connect(self.notify)
         self.signals.update_check.connect(self.on_update_check_result)
         self.signals.update_download.connect(self.on_update_download_result)
+        self.signals.ping.connect(self.set_network_ping)
+        if sys.platform == "win32":
+            threading.Thread(target=self._ping_worker, daemon=True, name="LyricsNetworkPing").start()
         self.make_tray()
         if sys.platform == "win32":
             threading.Thread(target=listen_hotkeys, daemon=True, args=(
@@ -597,7 +612,7 @@ class LyricsWindow(QWidget):
         image = frame.toImage()
         if not image.isNull():
             self.canvas_frame = image.copy()
-            self.update()
+        self.update()
 
     def update_canvas_playback(self):
         enabled = (self.settings.get("canvas_enabled", True)
@@ -621,6 +636,104 @@ class LyricsWindow(QWidget):
         if self._volume_control_touched and not self._volume_applied:
             if self.volume_controller and self.volume_controller.get() is not None:
                 self._volume_applied = self.volume_controller.set(self.spotify_volume)
+        now = time.monotonic()
+        elapsed = now - self._last_frame_time
+        self._last_frame_time = now
+        if elapsed > 0:
+            instant = min(240.0, 1.0 / elapsed)
+            self.display_fps = instant if not self.display_fps else self.display_fps * 0.82 + instant * 0.18
+        self.update()
+
+    def _ping_worker(self):
+        """Mide RTT aproximado a Cloudflare; no representa la intensidad de la señal Wi-Fi."""
+        while not self._ping_stop.is_set():
+            value = None
+            try:
+                if sys.platform == "win32":
+                    result = subprocess.run(
+                        ["ping", "-n", "1", "-w", "1200", "1.1.1.1"],
+                        capture_output=True,
+                        text=True,
+                        timeout=2.5,
+                        creationflags=subprocess.CREATE_NO_WINDOW
+                    )
+                    # Windows puede responder "time=..." o "tiempo=..." según el idioma.
+                    output = (result.stdout or "") + "\n" + (result.stderr or "")
+                    match = re.search(r"(?:time|tiempo)\s*[=<]\s*(<\s*1|\d+)\s*ms", output, re.I)
+                    if match:
+                        raw_ping = match.group(1).replace(" ", "")
+                        value = "<1" if raw_ping.startswith("<") else int(raw_ping)
+
+                self.signals.ping.emit(value)
+
+            except Exception:
+                self.signals.ping.emit(None)
+
+            self._ping_stop.wait(3.0)
+
+    def set_network_ping(self, value):
+        self.network_ping = value
+        self.update()
+
+    def _competitive_screen_geometry(self):
+        """Devuelve el área utilizable del monitor donde está Lyrics."""
+        screen = self.competitive_screen
+        if screen is None:
+            center = self.frameGeometry().center()
+            screen = QApplication.screenAt(center) or self.screen() or QApplication.primaryScreen()
+            self.competitive_screen = screen
+        if screen is None:
+            return QApplication.primaryScreen().availableGeometry()
+        return screen.availableGeometry()
+
+    def position_competitive_window(self):
+        """Ancla el HUD a la esquina elegida usando la resolución actual."""
+        if not self.competitive_mode:
+            return
+        area = self._competitive_screen_geometry()
+        margin = 12
+        width, height = self.width(), self.height()
+        corner = self.settings.get("competitive_corner", "top-right")
+        x = area.left() + margin if corner.endswith("left") else area.right() - width + 1 - margin
+        y = area.top() + margin if corner.startswith("top") else area.bottom() - height + 1 - margin
+        self.move(x, y)
+
+    def set_competitive_mode(self, enabled):
+        enabled = bool(enabled)
+        if enabled == self.competitive_mode:
+            return
+        if enabled:
+            self.competitive_geometry = self.geometry()
+            center = self.frameGeometry().center()
+            self.competitive_screen = QApplication.screenAt(center) or self.screen() or QApplication.primaryScreen()
+            self._competitive_previous_pin = self.pinned
+            self._competitive_previous_through = self.through
+            self.competitive_mode = True
+            self.settings_open = False
+            self.settings_target = self.settings_progress = 0.0
+            self.mini = False
+            self.setMinimumSize(420, 76)
+            self.resize(470, 82)
+            # El HUD queda siempre encima y deja pasar los clics al juego.
+            self.pinned = True
+            self.through = True
+            self.apply_flags()
+            self.position_competitive_window()
+            self.notify("Modo competitivo activado · fijado y click-through")
+        else:
+            self.competitive_mode = False
+            self.competitive_screen = None
+            self.pinned = bool(self._competitive_previous_pin)
+            self.through = bool(self._competitive_previous_through)
+            self._competitive_previous_pin = None
+            self._competitive_previous_through = None
+            self.apply_flags()
+            self.setMinimumSize(380, 520)
+            if self.competitive_geometry is not None:
+                self.setGeometry(self.competitive_geometry)
+            else:
+                self.resize(520, 760)
+            self.notify("Modo competitivo desactivado · ajustes anteriores restaurados")
         self.update()
 
     def signals_audio_callback(self, levels):
@@ -696,6 +809,8 @@ class LyricsWindow(QWidget):
         elif action == "blur":
             self.blur = not self.blur
             self.notify("Fondo transparente" if self.blur else "Fondo sólido")
+        elif action == "competitive":
+            self.set_competitive_mode(not self.competitive_mode)
         elif action == "hide":
             self.setVisible(not self.isVisible())
         elif action == "quit":
@@ -715,6 +830,8 @@ class LyricsWindow(QWidget):
             self.show()
 
     def keep_on_top(self):
+        if self.competitive_mode and self.isVisible():
+            self.position_competitive_window()
         if self.pinned and self.isVisible() and sys.platform == "win32":
             import ctypes
             from ctypes import wintypes
@@ -757,7 +874,7 @@ class LyricsWindow(QWidget):
         for text, action in (("Pausar / reproducir", "play"), ("Siguiente", "next"),
                              ("Anterior", "prev"), ("Modo mini", "mini"),
                              ("Anclar encima", "pin"), ("Click-through", "through"),
-                             ("Fondo transparente", "blur"),
+                             ("Fondo transparente", "blur"), ("Modo competitivo · Ctrl+Alt+C", "competitive"),
                              ("Mostrar / ocultar", "hide"), ("Salir", "quit")):
             menu.addAction(text).triggered.connect(lambda _=False, a=action: self.do(a))
         self.tray.setContextMenu(menu)
@@ -862,7 +979,9 @@ class LyricsWindow(QWidget):
         # Las preferencias se inicializan una sola vez en __init__.
         # Aquí solo se regeneran las zonas clicables del panel.
         self._settings_hitboxes = {}
-        if self.mini:
+        if self.competitive_mode:
+            self.paint_competitive(p, w, h)
+        elif self.mini:
             self.paint_mini(p, w, h)
         else:
             margin = max(26, w * 0.07)
@@ -895,6 +1014,40 @@ class LyricsWindow(QWidget):
             p.setPen(Qt.white)
             p.setFont(self.font_px(13, QFont.DemiBold))
             p.drawText(box, Qt.AlignCenter | Qt.TextWordWrap, self.toast)
+
+    def paint_competitive(self, p, w, h):
+        """Vista compacta: canción, artista, FPS y latencia de red."""
+        p.save()
+        p.fillRect(self.rect(), QColor(13, 10, 20, 238))
+        p.setPen(QPen(QColor(215, 166, 184, 95), 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(QRectF(1, 1, w-2, h-2), 15, 15)
+        title = self.track.title if self.track else "Esperando Spotify…"
+        artist = self.track.artist if self.track else ""
+        p.setPen(Qt.white)
+        p.setFont(self.font_px(14, QFont.DemiBold))
+        p.drawText(QRectF(16, 12, max(120, w*0.48), 24), Qt.AlignVCenter,
+                   QFontMetrics(self.font_px(14, QFont.DemiBold)).elidedText(title, Qt.ElideRight, int(w*0.46)))
+        p.setPen(QColor(255,255,255,165))
+        p.setFont(self.font_px(10, QFont.Medium))
+        p.drawText(QRectF(16, 39, max(120, w*0.48), 19), Qt.AlignVCenter,
+                   QFontMetrics(self.font_px(10, QFont.Medium)).elidedText(artist, Qt.ElideRight, int(w*0.46)))
+        split = int(w*0.55)
+        p.setPen(QColor(255,255,255,55))
+        p.drawLine(split, 17, split, h-17)
+        p.setPen(QColor(255,255,255,145))
+        p.setFont(self.font_px(9, QFont.Medium))
+        p.drawText(QRectF(split+12, 12, 70, 16), Qt.AlignCenter, "FPS")
+        p.drawText(QRectF(split+88, 12, 90, 16), Qt.AlignCenter, "PING")
+        p.setPen(QColor(255,255,255,240))
+        p.setFont(self.font_px(17, QFont.Bold))
+        p.drawText(QRectF(split+12, 29, 70, 28), Qt.AlignCenter, str(int(round(self.display_fps))))
+        ping_text = f"{self.network_ping} ms" if self.network_ping is not None else "—"
+        p.drawText(QRectF(split+88, 29, 90, 28), Qt.AlignCenter, ping_text)
+        p.setPen(QColor(255,255,255,95))
+        p.setFont(self.font_px(8))
+        p.drawText(QRectF(w-30, 4, 24, 12), Qt.AlignCenter, "×")
+        p.restore()
 
     def paint_mini(self, p, w, h):
         title = f"{self.track.title}  ·  {self.track.artist}" if self.track else "Letras Spotify"
@@ -1388,9 +1541,25 @@ class LyricsWindow(QWidget):
             self._settings_hitboxes["theme"] = QRectF(34, 325, 180, 38)
             p.setPen(Qt.NoPen); p.setBrush(QColor(211,91,190,90)); p.drawRoundedRect(self._settings_hitboxes["theme"], 12, 12)
             p.setPen(Qt.white); p.drawText(self._settings_hitboxes["theme"], Qt.AlignCenter, "Cambiar tema")
-            p.setPen(QColor(255,255,255,145)); p.drawText(QRectF(34, 390, w-68, 38), Qt.TextWordWrap,
-                       "Las preferencias se guardan en la carpeta de datos de Lyrics y se aplican inmediatamente.")
-            update_rect = QRectF(34, 445, 190, 38)
+            p.setPen(QColor(255,255,255,210)); p.setFont(self.font_px(12, QFont.DemiBold))
+            p.drawText(QPointF(34, 390), "Posición del modo competitivo")
+            corners = {
+                "top-right": "Esquina superior derecha",
+                "top-left": "Esquina superior izquierda",
+                "bottom-right": "Esquina inferior derecha",
+                "bottom-left": "Esquina inferior izquierda",
+            }
+            corner = self.settings.get("competitive_corner", "top-right")
+            corner_rect = QRectF(34, 402, 250, 36)
+            self._settings_hitboxes["competitive_corner"] = corner_rect
+            p.setPen(Qt.NoPen); p.setBrush(QColor(211, 91, 190, 105))
+            p.drawRoundedRect(corner_rect, 11, 11)
+            p.setPen(QColor(255,255,255,240)); p.setFont(self.font_px(11, QFont.DemiBold))
+            p.drawText(corner_rect, Qt.AlignCenter, corners.get(corner, corners["top-right"]))
+            p.setPen(QColor(255,255,255,135)); p.setFont(self.font_px(10))
+            p.drawText(QRectF(34, 442, w-68, 28), Qt.TextWordWrap,
+                       "Se ajusta automáticamente al tamaño de pantalla y respeta la barra de tareas.")
+            update_rect = QRectF(34, 480, 190, 38)
             self._settings_hitboxes["check_updates"] = update_rect
             p.setPen(Qt.NoPen); p.setBrush(QColor(211, 91, 190, 110))
             p.drawRoundedRect(update_rect, 12, 12)
@@ -1398,9 +1567,9 @@ class LyricsWindow(QWidget):
             update_label = "Instalar actualización" if self.available_update else "Buscar actualizaciones"
             p.drawText(update_rect, Qt.AlignCenter, update_label)
             p.setPen(QColor(255,255,255,165)); p.setFont(self.font_px(10))
-            p.drawText(QRectF(34, 492, w-68, 48), Qt.TextWordWrap, self.update_status)
+            p.drawText(QRectF(34, 526, w-68, 48), Qt.TextWordWrap, self.update_status)
             p.setPen(QColor(255,255,255,115))
-            p.drawText(QRectF(34, 548, w-68, 28), Qt.TextWordWrap,
+            p.drawText(QRectF(34, 574, w-68, 28), Qt.TextWordWrap,
                        "Las descargas automáticas se habilitarán cuando publiquemos un Release.")
         p.setPen(QColor(255,255,255,105)); p.setFont(self.font_px(10))
         p.drawText(QRectF(30, h-34, w-60, 18), Qt.AlignLeft | Qt.AlignVCenter,
@@ -1628,6 +1797,13 @@ class LyricsWindow(QWidget):
                         themes = ["Sakura", "Midnight", "Lavender", "Ocean"]
                         current = self.settings.get("appearance", "Sakura")
                         self.set_setting("appearance", themes[(themes.index(current)+1) % len(themes)])
+                    elif name == "competitive_corner":
+                        corners = ["top-right", "top-left", "bottom-right", "bottom-left"]
+                        current = self.settings.get("competitive_corner", "top-right")
+                        next_corner = corners[(corners.index(current) + 1) % len(corners)] if current in corners else corners[0]
+                        self.set_setting("competitive_corner", next_corner)
+                        if self.competitive_mode:
+                            self.position_competitive_window()
                     elif name == "check_updates":
                         if self.available_update:
                             self.download_update()
@@ -1682,6 +1858,7 @@ class LyricsWindow(QWidget):
         self.canvas_player.stop()
         if self.audio_capture:
             self.audio_capture.stop()
+        self._ping_stop.set()
         QApplication.quit()
         e.accept()
 
