@@ -1,7 +1,12 @@
 """Dependency-free feature tests. Run with: python test_lyrics.py"""
+import io
+import stat
 import unittest
+import zipfile
 from datetime import date, datetime
 from pathlib import Path
+
+from LyricsUpdater import validate_archive
 
 from lyrics_features import (
     effective_theme,
@@ -83,6 +88,71 @@ class ApplicationWiringTests(unittest.TestCase):
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, source)
+
+
+
+class UpdaterArchiveTests(unittest.TestCase):
+    def make_archive(self, entries):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name, data, mode in entries:
+                info = zipfile.ZipInfo(name)
+                if mode is not None:
+                    info.create_system = 3
+                    info.external_attr = mode << 16
+                archive.writestr(info, data)
+        buffer.seek(0)
+        return zipfile.ZipFile(buffer, "r")
+
+    def test_accepts_valid_root_installation(self):
+        with self.make_archive([
+            ("Lyrics.exe", b"exe", None),
+            ("_internal/base_library.zip", b"runtime", None),
+        ]) as archive:
+            self.assertTrue(validate_archive(archive))
+
+    def test_accepts_valid_nested_installation(self):
+        with self.make_archive([
+            ("Lyrics/Lyrics.exe", b"exe", None),
+            ("Lyrics/_internal/base_library.zip", b"runtime", None),
+        ]) as archive:
+            self.assertTrue(validate_archive(archive))
+
+    def test_rejects_parent_directory_traversal(self):
+        with self.make_archive([
+            ("Lyrics.exe", b"exe", None),
+            ("_internal/runtime", b"runtime", None),
+            ("../outside.txt", b"bad", None),
+        ]) as archive:
+            with self.assertRaises(ValueError):
+                validate_archive(archive)
+
+    def test_rejects_windows_style_traversal(self):
+        with self.make_archive([
+            ("Lyrics.exe", b"exe", None),
+            ("_internal/runtime", b"runtime", None),
+            (r"..\\outside.txt", b"bad", None),
+        ]) as archive:
+            with self.assertRaises(ValueError):
+                validate_archive(archive)
+
+    def test_rejects_symbolic_links(self):
+        symlink_mode = stat.S_IFLNK | 0o777
+        with self.make_archive([
+            ("Lyrics.exe", b"exe", None),
+            ("_internal/runtime", b"runtime", None),
+            ("_internal/link", b"target", symlink_mode),
+        ]) as archive:
+            with self.assertRaises(ValueError):
+                validate_archive(archive)
+
+    def test_rejects_archive_without_required_application(self):
+        with self.make_archive([
+            ("readme.txt", b"not an app", None),
+        ]) as archive:
+            with self.assertRaises(ValueError):
+                validate_archive(archive)
+
 
 
 if __name__ == "__main__":
