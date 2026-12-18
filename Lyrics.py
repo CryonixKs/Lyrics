@@ -11,6 +11,7 @@ Atajos GLOBALES (Windows, funcionan dentro de un juego):
   Ctrl+Alt+P ....... pausar / reproducir
   Ctrl+Alt+N ....... siguiente canción
   Ctrl+Alt+B ....... canción anterior
+  Ctrl+Alt+↑/↓ ..... subir / bajar volumen de Spotify
   Ctrl+Shift+V ..... tocar la app / volver a click-through
   Ctrl+Alt+M ....... modo mini
   Ctrl+Alt+H ....... ocultar / mostrar
@@ -289,6 +290,7 @@ HOTKEYS = {
     "P": "play", "N": "next", "B": "prev", "V": "touch",
     "M": "mini", "H": "hide", "T": "pin", "F": "fullscreen", "C": "competitive",
     "LEFT": "offset_back", "RIGHT": "offset_forward",
+    "UP": "volume_up", "DOWN": "volume_down",
 }
 
 
@@ -301,7 +303,7 @@ def listen_hotkeys(emit, failed):
     for number, (letter, _) in enumerate(actions):
         # 0x0001 Alt | 0x0002 Ctrl | 0x0004 Shift | 0x4000 sin repetición
         extra = 0x0004 if letter == "V" else 0x0001
-        vk = 0x25 if letter == "LEFT" else 0x27 if letter == "RIGHT" else ord(letter)
+        vk = {"LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28}.get(letter, ord(letter) if len(letter) == 1 else 0)
         if not user32.RegisterHotKey(None, number, 0x0002 | extra | 0x4000, vk):
             shown = "←" if letter == "LEFT" else "→" if letter == "RIGHT" else letter
             name = "Ctrl+Shift+" if letter == "V" else "Ctrl+Alt+"
@@ -935,6 +937,10 @@ class LyricsWindow(QWidget):
             self.notify("Fondo transparente" if self.blur else "Fondo sólido")
         elif action == "competitive":
             self.set_competitive_mode(not self.competitive_mode)
+        elif action in ("volume_up", "volume_down"):
+            delta = 0.05 if action == "volume_up" else -0.05
+            self.set_setting("spotify_volume", self.spotify_volume + delta)
+            self.notify(f"Volumen Spotify: {int(self.spotify_volume * 100)}%")
         elif action == "hide":
             self.setVisible(not self.isVisible())
         elif action == "quit":
