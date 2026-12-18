@@ -185,6 +185,14 @@ class UpdaterArchiveTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_archive(archive)
 
+    def test_rejects_empty_internal_directory(self):
+        with self.make_archive([
+            ("Lyrics.exe", b"exe", None),
+            ("_internal/", b"", None),
+        ]) as archive:
+            with self.assertRaises(ValueError):
+                validate_archive(archive)
+
 
 
 if __name__ == "__main__":
