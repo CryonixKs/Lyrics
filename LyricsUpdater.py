@@ -86,12 +86,13 @@ def validate_archive(zf, max_entries=100000, max_uncompressed=2 * 1024**3):
                 raise ValueError("El ZIP supera el tamaño de instalación permitido.")
 
     root_valid = "Lyrics.exe" in names and any(
-        name.startswith("_internal/") for name in names
+        name.startswith("_internal/") and not name.endswith("/")
+        for name in names
     )
     nested_valid = any(
         name.count("/") == 1 and name.endswith("/Lyrics.exe") and
         any(other.startswith(name.rsplit("/", 1)[0] + "/_internal/")
-            for other in names)
+            and not other.endswith("/") for other in names)
         for name in names
     )
     if not (root_valid or nested_valid):
