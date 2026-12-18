@@ -46,6 +46,7 @@ from lyrics_features import (
     get_welcome_message,
     is_christmas_day,
     theme_accent,
+    valid_update_download_url,
 )
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
@@ -1600,7 +1601,7 @@ class LyricsWindow(QWidget):
         latest = result["latest_version"]
         if result["has_update"]:
             self.available_update = result
-            if result.get("download_url") and re.fullmatch(r"[a-f0-9]{64}", result.get("sha256", "")):
+            if valid_update_download_url(latest, result.get("download_url")) and re.fullmatch(r"[a-f0-9]{64}", result.get("sha256", "")):
                 self.update_status = f"Lyrics {latest} disponible. Pulsa «Instalar actualización»."
             else:
                 self.update_status = f"Lyrics {latest} detectado, pero falta el ZIP o su SHA-256 en version.json."
@@ -1622,7 +1623,7 @@ class LyricsWindow(QWidget):
             return
         url = update.get("download_url", "")
         expected_hash = update.get("sha256", "")
-        if not url.startswith("https://") or not re.fullmatch(r"[a-f0-9]{64}", expected_hash):
+        if not valid_update_download_url(update.get("latest_version"), url) or not re.fullmatch(r"[a-f0-9]{64}", expected_hash):
             self.notify("El Release todavía no tiene una descarga o SHA-256 válido.")
             return
 
