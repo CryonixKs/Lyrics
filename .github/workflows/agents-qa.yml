@@ -1,0 +1,28 @@
+name: Lyrics Agent - QA Gate
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  static-checks:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Compile Python sources
+        run: python -m compileall -q Lyrics.py LyricsUpdater.py agent_system
+      - name: Validate version manifest
+        shell: pwsh
+        run: |
+          $manifest = Get-Content version.json -Raw | ConvertFrom-Json
+          if (-not $manifest.version -or -not $manifest.download_url -or -not $manifest.sha256) { throw 'version.json is incomplete' }
+      - name: Report gate status
+        run: echo "Static QA passed. Human review is still required."
