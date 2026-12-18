@@ -3,6 +3,8 @@ name: Build Lyrics for Windows
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +23,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      - name: Run Lyrics feature tests
+        run: python test_lyrics.py
 
       - name: Install application dependencies
         shell: pwsh
@@ -55,13 +60,13 @@ jobs:
       - name: Package Windows build
         shell: pwsh
         run: |
-          Compress-Archive -Path "dist/Lyrics/*" -DestinationPath "Lyrics-1.0.4-Windows.zip" -CompressionLevel Optimal
-          Get-FileHash "Lyrics-1.0.4-Windows.zip" -Algorithm SHA256
+          Compress-Archive -Path "dist/Lyrics/*" -DestinationPath "Lyrics-1.0.5-Windows.zip" -CompressionLevel Optimal
+          Get-FileHash "Lyrics-1.0.5-Windows.zip" -Algorithm SHA256
 
       - name: Upload Windows build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Lyrics-1.0.4-Windows
-          path: Lyrics-1.0.4-Windows.zip
+          name: Lyrics-1.0.5-Windows
+          path: Lyrics-1.0.5-Windows.zip
           if-no-files-found: error
           retention-days: 14
