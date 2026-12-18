@@ -45,7 +45,7 @@ from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 
 
 # Versión instalada y endpoint público del manifiesto de actualizaciones.
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
 UPDATE_MANIFEST_URL = (
     "https://raw.githubusercontent.com/CryonixKs/Lyrics/main/version.json"
 )
@@ -438,6 +438,95 @@ class LoopbackAudioCapture:
             self.on_levels(None)
 
 
+
+class SpotifyProcessAudioCapture:
+    """Captura PCM únicamente del árbol de procesos de Spotify mediante WASAPI."""
+    def __init__(self, on_levels, on_error=None, on_status=None):
+        self.on_levels = on_levels
+        self.on_error = on_error
+        self.on_status = on_status
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True, name="LyricsSpotifyAudioCapture")
+        self.started = False
+        self.error = None
+
+    def start(self):
+        if not self.started:
+            self.started = True
+            self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+
+    def _run(self):
+        try:
+            import numpy as np
+            import capture_system_or_process_audio as cspa
+        except Exception as exc:
+            self.error = str(exc)
+            if self.on_error:
+                self.on_error("Falta la dependencia de captura exclusiva de Spotify: " + str(exc)[:100])
+            self.on_levels(None)
+            return
+
+        smooth = np.full(32, 0.025, dtype=float)
+        reported_error = None
+
+        while not self.stop_event.is_set():
+            try:
+                target = cspa.find_app("Spotify", scope="tree", wait_timeout_ms=1200)
+                converter = cspa.OutputConverter(rate=22050, channels=2, sample_format="f32")
+                with cspa.capture(
+                    target,
+                    output_converter=converter,
+                    silence_on_idle=True,
+                    request_permissions=False,
+                ) as stream:
+                    reported_error = None
+                    self.error = None
+                    if self.on_status:
+                        self.on_status("Captura exclusiva de Spotify activada.")
+                    while not self.stop_event.is_set():
+                        outcome = stream.read(frames=2048, timeout_ms=250)
+                        for block in outcome.blocks:
+                            if self.stop_event.is_set():
+                                break
+                            samples = block.to_numpy(copy=False)
+                            mono = np.asarray(samples, dtype=float).mean(axis=1)
+                            if mono.size == 0:
+                                continue
+                            rms = float(np.sqrt(np.mean(mono * mono)))
+                            if rms < 0.00015:
+                                target_levels = np.full(32, 0.025, dtype=float)
+                            else:
+                                window = np.hanning(len(mono))
+                                spectrum = np.abs(np.fft.rfft(mono * window))
+                                bins = spectrum[2:]
+                                chunks = np.array_split(bins[:min(len(bins), 900)], 32)
+                                target_levels = np.array([
+                                    float(np.sqrt(np.mean(chunk * chunk))) if len(chunk) else 0.0
+                                    for chunk in chunks
+                                ])
+                                peak = max(float(target_levels.max()), 1e-9)
+                                target_levels = np.clip(
+                                    (target_levels / peak) ** 0.65 * min(1.0, rms * 18.0),
+                                    0.025, 1.0
+                                )
+                            smooth = np.maximum(target_levels, smooth * 0.72)
+                            smooth = smooth * 0.82 + target_levels * 0.18
+                            self.on_levels(smooth.tolist())
+            except Exception as exc:
+                if self.stop_event.is_set():
+                    break
+                self.error = str(exc)
+                message = "Captura exclusiva de Spotify: " + str(exc)[:110]
+                if message != reported_error and self.on_error:
+                    self.on_error(message)
+                    reported_error = message
+                self.on_levels(None)
+                self.stop_event.wait(1.2)
+
+
 class Signals(QObject):
     audio_levels = Signal(object)
     action = Signal(str)
@@ -482,7 +571,7 @@ class LyricsWindow(QWidget):
         self.settings_path = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")),
                                           "Lyrics", "settings.json")
         self.settings = {
-            "visualizer_enabled": True, "visualizer_style": "Spectrum",
+            "visualizer_enabled": True, "spotify_only_capture": False, "visualizer_style": "Spectrum",
             "visualizer_speed": 1.0, "visualizer_height": 34,
             "visualizer_color": "#e879d5", "background_opacity": 0.80,
             "darkening": 0.45, "background_blur": 0.35,
@@ -508,6 +597,7 @@ class LyricsWindow(QWidget):
         self.volume_controller = SpotifyVolumeController()
         self.audio_levels = [0.04] * 32
         self.audio_capture = LoopbackAudioCapture(self.signals_audio_callback) if sys.platform == "win32" else None
+        self.spotify_audio_capture = None
         self.mini_line_index = None
         self.mini_previous_line = ""
         self.mini_transition_started = 0.0
@@ -563,7 +653,9 @@ class LyricsWindow(QWidget):
 
         self.signals = Signals()
         self.signals.audio_levels.connect(self.set_audio_levels)
-        if self.audio_capture:
+        if self.settings.get("spotify_only_capture", False):
+            self.switch_audio_capture(True)
+        elif self.audio_capture:
             self.audio_capture.start()
         self.signals.track.connect(self.on_track)
         self.signals.lyrics.connect(self.on_lyrics)
@@ -736,8 +828,38 @@ class LyricsWindow(QWidget):
             self.notify("Modo competitivo desactivado · ajustes anteriores restaurados")
         self.update()
 
+    def switch_audio_capture(self, spotify_only):
+        """Cambia entre loopback general de Windows y captura aislada de Spotify."""
+        if sys.platform != "win32":
+            self.settings["spotify_only_capture"] = False
+            self.notify("La captura exclusiva de Spotify solo está disponible en Windows.")
+            return
+
+        if spotify_only:
+            if self.audio_capture:
+                self.audio_capture.stop()
+                self.audio_capture = None
+            if self.spotify_audio_capture:
+                self.spotify_audio_capture.stop()
+            self.spotify_audio_capture = SpotifyProcessAudioCapture(
+                self.signals_audio_callback,
+                on_error=self.signals.notice.emit,
+                on_status=self.signals.notice.emit,
+            )
+            self.spotify_audio_capture.start()
+            self.notify("Buscando Spotify para capturar solo su audio…")
+        else:
+            if self.spotify_audio_capture:
+                self.spotify_audio_capture.stop()
+                self.spotify_audio_capture = None
+            if self.audio_capture is None:
+                self.audio_capture = LoopbackAudioCapture(self.signals_audio_callback)
+                self.audio_capture.start()
+            self.notify("Captura general de audio de Windows activada.")
+        self.update()
+
     def signals_audio_callback(self, levels):
-        # El hilo WASAPI nunca modifica widgets directamente.
+        # Los hilos de captura nunca modifican widgets directamente.
         signals = getattr(self, "signals", None)
         if signals is not None:
             signals.audio_levels.emit(levels)
@@ -1238,6 +1360,8 @@ class LyricsWindow(QWidget):
             self.accent = QColor(palette.get(value, "#e879d5"))
         if key == "canvas_enabled":
             self.update_canvas_playback()
+        if key == "spotify_only_capture":
+            self.switch_audio_capture(bool(value))
         if key == "spotify_volume":
             self._volume_control_touched = True
             self.spotify_volume = max(0.0, min(1.0, float(value)))
@@ -1509,24 +1633,25 @@ class LyricsWindow(QWidget):
             self._draw_toggle_row(p, "Canvas de vídeo fijo", "canvas_enabled", 510)
             self._draw_toggle_row(p, "Modo sin fondo", "no_background", 550)
         elif cat == "Visualizer Studio":
-            p.drawText(QPointF(34, 270), "Visualizador reactivo al audio del PC")
+            p.drawText(QPointF(34, 270), "Fuente de audio del visualizador")
             self._draw_toggle_row(p, "Activar visualizer", "visualizer_enabled", 296)
-            self._draw_setting_row(p, "Altura", "visualizer_height", 8, 58, 344, percent=False)
-            self._draw_setting_row(p, "Velocidad", "visualizer_speed", .2, 2.5, 392, percent=False)
+            self._draw_toggle_row(p, "Capturar solo Spotify", "spotify_only_capture", 334)
+            self._draw_setting_row(p, "Altura", "visualizer_height", 8, 58, 374, percent=False)
+            self._draw_setting_row(p, "Velocidad", "visualizer_speed", .2, 2.5, 420, percent=False)
             p.setFont(self.font_px(11))
             p.setPen(QColor(255,255,255,180))
-            p.drawText(QPointF(34, 450), "Estilo: " + str(self.settings.get("visualizer_style", "Spectrum")))
-            self._settings_hitboxes["style"] = QRectF(34, 458, 250, 32)
+            p.drawText(QPointF(34, 474), "Estilo: " + str(self.settings.get("visualizer_style", "Spectrum")))
+            self._settings_hitboxes["style"] = QRectF(34, 482, 250, 32)
             p.setPen(QColor(255,255,255,230))
-            p.drawText(QRectF(34, 458, 250, 32), Qt.AlignCenter, "Spectrum  ·  Waveform  ·  Particles  ·  Minimal")
-            self._settings_hitboxes["color"] = QRectF(w-190, 450, 145, 34)
+            p.drawText(QRectF(34, 482, 250, 32), Qt.AlignCenter, "Spectrum  ·  Waveform  ·  Particles  ·  Minimal")
+            self._settings_hitboxes["color"] = QRectF(w-190, 474, 145, 34)
             p.setPen(Qt.NoPen); p.setBrush(QColor(self.settings.get("visualizer_color", "#e879d5")))
             p.drawRoundedRect(self._settings_hitboxes["color"], 12, 12)
             p.setPen(QColor(35,20,35)); p.drawText(self._settings_hitboxes["color"], Qt.AlignCenter, "Color")
             self._draw_setting_row(p, "Volumen Spotify", "spotify_volume", 0, 1, 530)
             p.setFont(self.font_px(10)); p.setPen(QColor(255,255,255,145))
             p.drawText(QRectF(34, 552, w-68, 24), Qt.TextWordWrap,
-                       "Captura el audio de salida de Windows; puede reaccionar también a otros sonidos.")
+                       "Activado: analiza únicamente Spotify. Desactivado: analiza todo el audio de Windows.")
         elif cat == "Animation Studio":
             p.drawText(QPointF(34, 270), "Movimiento de la interfaz")
             self._draw_toggle_row(p, "Animaciones suaves", "animation_enabled", 300)
@@ -1775,8 +1900,8 @@ class LyricsWindow(QWidget):
                         self.toggle_settings()
                     elif name.startswith("cat:"):
                         self.settings_category = name.split(":", 1)[1]
-                    elif name == "visualizer_enabled":
-                        self.set_setting(name, not self.settings.get(name, True))
+                    elif name in ("visualizer_enabled", "spotify_only_capture"):
+                        self.set_setting(name, not self.settings.get(name, name == "visualizer_enabled"))
                     elif name in ("animation_enabled", "mini_transition"):
                         self.set_setting(name, not self.settings.get(name, True))
                     elif name == "no_background":
@@ -1858,6 +1983,8 @@ class LyricsWindow(QWidget):
         self.canvas_player.stop()
         if self.audio_capture:
             self.audio_capture.stop()
+        if self.spotify_audio_capture:
+            self.spotify_audio_capture.stop()
         self._ping_stop.set()
         QApplication.quit()
         e.accept()
