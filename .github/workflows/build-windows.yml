@@ -1,0 +1,59 @@
+name: Build Lyrics for Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install application dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install PySide6 requests PyInstaller==6.22.3 numpy
+          python -m pip install "capture-system-or-process-audio[numpy]==1.4.2"
+          python -m pip install winrt-Windows.Media.Control
+
+      - name: Verify Windows media-session imports
+        shell: pwsh
+        run: |
+          python -c "import winrt.windows.foundation; import winrt.windows.foundation.collections; import winrt.windows.media.control; import winrt.windows.storage.streams"
+
+      - name: Build Lyrics
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean Lyrics.spec
+          if (!(Test-Path "dist/Lyrics/Lyrics.exe")) {
+            throw "PyInstaller did not produce dist/Lyrics/Lyrics.exe"
+          }
+
+      - name: Package Windows build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/Lyrics/*" -DestinationPath "Lyrics-1.0.4-Windows.zip" -CompressionLevel Optimal
+          Get-FileHash "Lyrics-1.0.4-Windows.zip" -Algorithm SHA256
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lyrics-1.0.4-Windows
+          path: Lyrics-1.0.4-Windows.zip
+          if-no-files-found: error
+          retention-days: 14
