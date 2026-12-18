@@ -43,6 +43,15 @@ jobs:
             throw "PyInstaller did not produce dist/Lyrics/Lyrics.exe"
           }
 
+      - name: Build LyricsUpdater
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean LyricsUpdater.spec
+          if (!(Test-Path "dist/LyricsUpdater.exe")) {
+            throw "PyInstaller did not produce dist/LyricsUpdater.exe"
+          }
+          Copy-Item "dist/LyricsUpdater.exe" "dist/Lyrics/LyricsUpdater.exe"
+
       - name: Package Windows build
         shell: pwsh
         run: |
