@@ -68,6 +68,7 @@ class ApplicationWiringTests(unittest.TestCase):
             "def refresh_seasonal_theme",
             "frame_interval_ms(self.settings.get",
             '"ambient_animation": True',
+            'if self.settings.get("visualizer_enabled", True):\n                self.switch_audio_capture(bool(value))',
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, source)
