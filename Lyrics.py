@@ -599,7 +599,8 @@ class LyricsWindow(QWidget):
     def __init__(self, reader):
         super().__init__()
         self.reader = reader
-        self.setWindowTitle("Letras Spotify")
+        self.setWindowTitle("Lyrics")
+        self.setWindowIcon(QIcon(resource_path("Lyricsicon.ico")))
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setMouseTracking(True)
@@ -2090,7 +2091,19 @@ def make_reader():
 
 
 if __name__ == "__main__":
+    # Identidad propia para que Windows asocie correctamente el icono en la barra de tareas.
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "Cryonix.Lyrics.Desktop"
+            )
+        except Exception:
+            pass
+
     app = QApplication(sys.argv)
+    app.setApplicationName("Lyrics")
+    app.setWindowIcon(QIcon(resource_path("Lyricsicon.ico")))
     app.setQuitOnLastWindowClosed(False)
     try:
         reader = make_reader()
