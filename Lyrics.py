@@ -646,7 +646,6 @@ class LyricsWindow(QWidget):
             "canvas_enabled": True, "canvas_video_path": "",
             "spotify_volume": 1.0, "window_geometry": None,
             "mini_transition": True, "ambient_animation": True,
-            "christmas_preview": False,
             "competitive_corner": "top-right"
         }
         self._volume_control_touched = False
@@ -790,12 +789,10 @@ class LyricsWindow(QWidget):
         self.update()
 
     def christmas_theme_active(self):
-        """Allow a manual Christmas preview without changing the calendar schedule."""
-        return bool(self.settings.get("christmas_preview", False)) or is_christmas_day()
+        """The Christmas theme is enabled automatically by the calendar."""
+        return is_christmas_day()
 
     def effective_theme(self):
-        if self.settings.get("christmas_preview", False):
-            return "Christmas"
         return get_effective_theme(self.settings.get("appearance", "Sakura"))
 
     def refresh_seasonal_theme(self, force=False):
@@ -1829,10 +1826,9 @@ class LyricsWindow(QWidget):
             self._draw_toggle_row(p, "Animaciones suaves", "animation_enabled", 300)
             self._draw_toggle_row(p, "Transición de Lyrics Mini", "mini_transition", 345)
             self._draw_toggle_row(p, "Partículas ambientales", "ambient_animation", 390)
-            self._draw_toggle_row(p, "Probar tema navideño", "christmas_preview", 440)
             p.setFont(self.font_px(11)); p.setPen(QColor(255,255,255,175))
-            p.drawText(QRectF(34, 485, w-68, 70), Qt.TextWordWrap,
-                       "Activa esta opción para previsualizar el tema navideño en cualquier fecha. Desactívala para volver al calendario automático (24 dic. – 1 ene.).")
+            p.drawText(QRectF(34, 445, w-68, 54), Qt.TextWordWrap,
+                       "El tema navideño se activa automáticamente del 24 de diciembre al 1 de enero.")
         else:
             p.drawText(QPointF(34, 270), "Apariencia")
             p.setFont(self.font_px(12)); p.setPen(QColor(255,255,255,185))
@@ -2085,12 +2081,8 @@ class LyricsWindow(QWidget):
                         self.settings_category = name.split(":", 1)[1]
                     elif name in ("visualizer_enabled", "spotify_only_capture"):
                         self.set_setting(name, not self.settings.get(name, name == "visualizer_enabled"))
-                    elif name in ("animation_enabled", "mini_transition", "ambient_animation", "christmas_preview"):
+                    elif name in ("animation_enabled", "mini_transition", "ambient_animation"):
                         self.set_setting(name, not self.settings.get(name, True))
-                        if name == "christmas_preview":
-                            self.refresh_seasonal_theme(force=True)
-                            self.notify("Vista previa navideña activada" if self.settings[name]
-                                        else "Vista previa navideña desactivada")
                     elif name == "no_background":
                         self.toggle_no_background()
                     elif name == "canvas_enabled":
