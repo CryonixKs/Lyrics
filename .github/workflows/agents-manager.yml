@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       request:
-        description: Work request for the manager
+        description: Describe the work to plan
         required: true
         type: string
 permissions:
@@ -14,20 +14,16 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 2
     steps:
       - uses: actions/checkout@v4
         with:
           ref: agents/bootstrap
           persist-credentials: false
-      - name: Run one bounded planning call
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Generate a deterministic work plan (no external API)
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL || 'gpt-6-luna' }}
           TASK_REQUEST: ${{ inputs.request }}
-        run: |
-          if [ -z "$OPENAI_API_KEY" ]; then
-            echo "::error::Configure OPENAI_API_KEY as a repository Actions secret."
-            exit 1
-          fi
-          python -m agent_system.orchestrator --request "$TASK_REQUEST"
+        run: python -m agent_system.orchestrator --request "$TASK_REQUEST" --markdown >> "$GITHUB_STEP_SUMMARY"

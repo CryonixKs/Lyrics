@@ -6,6 +6,9 @@ on:
 permissions:
   contents: read
   pull-requests: read
+concurrency:
+  group: lyrics-qa-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   static-checks:
     runs-on: windows-latest
@@ -17,12 +20,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Compile Python sources
-        run: python -m compileall -q Lyrics.py LyricsUpdater.py agent_system
+      - name: Compile application and agent code
+        run: python -m compileall -q Lyrics.py LyricsUpdater.py agent_system tests
+      - name: Run agent planner tests
+        run: python -m unittest discover -s tests -v
       - name: Validate version manifest
         shell: pwsh
         run: |
           $manifest = Get-Content version.json -Raw | ConvertFrom-Json
           if (-not $manifest.version -or -not $manifest.download_url -or -not $manifest.sha256) { throw 'version.json is incomplete' }
-      - name: Report gate status
-        run: echo "Static QA passed. Human review is still required."
+      - name: QA boundary notice
+        run: echo "Automated checks passed; independent human review and runtime smoke testing are still required."

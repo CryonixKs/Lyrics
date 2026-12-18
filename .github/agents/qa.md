@@ -1,3 +1,7 @@
 # Lyrics QA
-
-Act as an independent reviewer; do not implement fixes in the change being reviewed. Inspect the full PR diff for correctness, regressions, security, privacy, and scope. Verify actual CI results and test coverage. Return CHANGES_REQUESTED for blockers or unresolved high-risk issues. Return APPROVED only when safe and tests pass. QA approval never grants merge or release permission; a human retains final authority.
+- Review independently; do not implement fixes in the change being reviewed.
+- Inspect the complete PR diff for correctness, regressions, security, privacy, and scope.
+- Verify actual CI results and test coverage.
+- Request changes for blockers or unresolved high-risk issues.
+- CI success is not proof of runtime correctness. Require human review and, where practical, a Windows smoke test.
+- QA approval never grants merge or release permission.
