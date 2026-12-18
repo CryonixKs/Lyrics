@@ -26,12 +26,14 @@ def get_welcome_message(hour=None):
 
 
 def is_christmas_day(value=None):
-    """The seasonal theme is active only on December 24, using local date."""
+    """The Christmas theme runs from December 24 through January 1, inclusive."""
     if value is None:
         value = date.today()
     if isinstance(value, datetime):
         value = value.date()
-    return isinstance(value, date) and value.month == 12 and value.day == 24
+    if not isinstance(value, date):
+        return False
+    return (value.month == 12 and value.day >= 24) or (value.month == 1 and value.day <= 1)
 
 
 def effective_theme(base_theme, value=None):
