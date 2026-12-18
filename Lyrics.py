@@ -1227,7 +1227,7 @@ class LyricsWindow(QWidget):
             p.setPen(Qt.white)
             p.setFont(self.font_px(13, QFont.DemiBold))
             p.drawText(box, Qt.AlignCenter | Qt.TextWordWrap, self.toast)
-        if not self.mini and not self.competitive_mode:
+        if not self.mini and not self.competitive_mode and not self.settings_open:
             self.paint_welcome(p, w, h)
 
     def paint_welcome(self, p, w, h):
@@ -1523,7 +1523,8 @@ class LyricsWindow(QWidget):
         if key == "canvas_enabled":
             self.update_canvas_playback()
         if key == "spotify_only_capture":
-            self.switch_audio_capture(bool(value))
+            if self.settings.get("visualizer_enabled", True):
+                self.switch_audio_capture(bool(value))
         if key == "spotify_volume":
             self._volume_control_touched = True
             self.spotify_volume = max(0.0, min(1.0, float(value)))
