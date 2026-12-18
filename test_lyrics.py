@@ -16,6 +16,7 @@ from lyrics_features import (
     get_welcome_message,
     is_christmas_day,
     theme_accent,
+    valid_update_download_url,
 )
 
 
@@ -89,6 +90,37 @@ class ApplicationWiringTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, source)
 
+
+
+
+class UpdateUrlValidationTests(unittest.TestCase):
+    def test_accepts_official_versioned_release_asset(self):
+        self.assertTrue(valid_update_download_url(
+            "1.0.5",
+            "https://github.com/CryonixKs/Lyrics/releases/download/1.0.5/Lyrics-1.0.5-Windows.zip",
+        ))
+
+    def test_rejects_non_github_hosts(self):
+        self.assertFalse(valid_update_download_url(
+            "1.0.5",
+            "https://example.com/CryonixKs/Lyrics/releases/download/1.0.5/Lyrics-1.0.5-Windows.zip",
+        ))
+
+    def test_rejects_wrong_repository_or_asset(self):
+        self.assertFalse(valid_update_download_url(
+            "1.0.5",
+            "https://github.com/other/repo/releases/download/1.0.5/Lyrics-1.0.5-Windows.zip",
+        ))
+
+    def test_rejects_version_path_mismatch_and_query_strings(self):
+        self.assertFalse(valid_update_download_url(
+            "1.0.5",
+            "https://github.com/CryonixKs/Lyrics/releases/download/1.0.4/Lyrics-1.0.4-Windows.zip",
+        ))
+        self.assertFalse(valid_update_download_url(
+            "1.0.5",
+            "https://github.com/CryonixKs/Lyrics/releases/download/1.0.5/Lyrics-1.0.5-Windows.zip?mirror=1",
+        ))
 
 
 class UpdaterArchiveTests(unittest.TestCase):
