@@ -645,6 +645,7 @@ class LyricsWindow(QWidget):
             "canvas_enabled": True, "canvas_video_path": "",
             "spotify_volume": 1.0, "window_geometry": None,
             "mini_transition": True, "ambient_animation": True,
+            "christmas_preview": False,
             "competitive_corner": "top-right"
         }
         self._volume_control_touched = False
@@ -787,7 +788,13 @@ class LyricsWindow(QWidget):
             self.canvas_player.pause()
         self.update()
 
+    def christmas_theme_active(self):
+        """Allow a manual Christmas preview without changing the calendar schedule."""
+        return bool(self.settings.get("christmas_preview", False)) or self.christmas_theme_active()
+
     def effective_theme(self):
+        if self.settings.get("christmas_preview", False):
+            return "Christmas"
         return get_effective_theme(self.settings.get("appearance", "Sakura"))
 
     def refresh_seasonal_theme(self, force=False):
@@ -1232,7 +1239,7 @@ class LyricsWindow(QWidget):
 
     def paint_welcome(self, p, w, h):
         elapsed = time.monotonic() - self.welcome_started
-        duration = 3.1
+        duration = 6.5
         if elapsed >= duration:
             return
         fade_in = min(1.0, elapsed / 0.32)
@@ -1424,7 +1431,7 @@ class LyricsWindow(QWidget):
         if self.settings.get("no_background", False):
             return
         bg_alpha = 1.0 - self.blur_level * 0.82
-        christmas = is_christmas_day()
+        christmas = self.christmas_theme_active()
         base = QColor("#101b18" if christmas else "#0d0b14")
         base.setAlphaF(bg_alpha)
         p.fillRect(self.rect(), base)
@@ -1716,7 +1723,7 @@ class LyricsWindow(QWidget):
             return
         speed = float(self.settings.get("visualizer_speed", 1.0))
         self.visualizer_phase += 0.035 * speed
-        color = QColor(theme_accent("Christmas") if is_christmas_day()
+        color = QColor(theme_accent("Christmas") if self.christmas_theme_active()
                        else self.settings.get("visualizer_color", "#e879d5"))
         height = int(self.settings.get("visualizer_height", 34))
         count = max(24, min(90, int((w - 210) / 9)))
@@ -1821,13 +1828,14 @@ class LyricsWindow(QWidget):
             self._draw_toggle_row(p, "Animaciones suaves", "animation_enabled", 300)
             self._draw_toggle_row(p, "Transición de Lyrics Mini", "mini_transition", 345)
             self._draw_toggle_row(p, "Partículas ambientales", "ambient_animation", 390)
+            self._draw_toggle_row(p, "Probar tema navideño", "christmas_preview", 440)
             p.setFont(self.font_px(11)); p.setPen(QColor(255,255,255,175))
-            p.drawText(QRectF(34, 435, w-68, 80), Qt.TextWordWrap,
-                       "Lyrics Mini y los cambios de canción tienen transiciones suaves. Las partículas ambientales son ligeras y se pueden desactivar.")
+            p.drawText(QRectF(34, 485, w-68, 70), Qt.TextWordWrap,
+                       "Activa esta opción para previsualizar el tema navideño en cualquier fecha. Desactívala para volver al calendario automático (24 dic. – 1 ene.).")
         else:
             p.drawText(QPointF(34, 270), "Apariencia")
             p.setFont(self.font_px(12)); p.setPen(QColor(255,255,255,185))
-            shown_theme = "Navidad · automático" if is_christmas_day() else str(self.settings.get("appearance", "Sakura"))
+            shown_theme = "Navidad · automático" if self.christmas_theme_active() else str(self.settings.get("appearance", "Sakura"))
             p.drawText(QPointF(34, 310), "Tema actual: " + shown_theme)
             self._settings_hitboxes["theme"] = QRectF(34, 325, 180, 38)
             p.setPen(Qt.NoPen); p.setBrush(QColor(211,91,190,90)); p.drawRoundedRect(self._settings_hitboxes["theme"], 12, 12)
@@ -2076,8 +2084,12 @@ class LyricsWindow(QWidget):
                         self.settings_category = name.split(":", 1)[1]
                     elif name in ("visualizer_enabled", "spotify_only_capture"):
                         self.set_setting(name, not self.settings.get(name, name == "visualizer_enabled"))
-                    elif name in ("animation_enabled", "mini_transition", "ambient_animation"):
+                    elif name in ("animation_enabled", "mini_transition", "ambient_animation", "christmas_preview"):
                         self.set_setting(name, not self.settings.get(name, True))
+                        if name == "christmas_preview":
+                            self.refresh_seasonal_theme(force=True)
+                            self.notify("Vista previa navideña activada" if self.settings[name]
+                                        else "Vista previa navideña desactivada")
                     elif name == "no_background":
                         self.toggle_no_background()
                     elif name == "canvas_enabled":
