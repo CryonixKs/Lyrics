@@ -7,12 +7,13 @@ de sustituir sus archivos.
 import argparse
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 
 def wait_for_process(pid, timeout=90):
@@ -55,6 +56,49 @@ def wait_for_process(pid, timeout=90):
         raise TimeoutError("Lyrics sigue abierto; no se pudo completar la actualización.")
 
 
+def validate_archive(zf, max_entries=100000, max_uncompressed=2 * 1024**3):
+    """Reject unsafe ZIP paths and archives without a valid onedir installation."""
+    infos = zf.infolist()
+    if not infos or len(infos) > max_entries:
+        raise ValueError("El ZIP está vacío o contiene demasiados archivos.")
+
+    names = set()
+    total_size = 0
+    for info in infos:
+        raw_name = info.filename
+        if not raw_name or "\x00" in raw_name:
+            raise ValueError("El ZIP contiene un nombre de archivo inválido.")
+        normalized = raw_name.replace("\\", "/")
+        path = PurePosixPath(normalized)
+        if (path.is_absolute() or not path.parts or
+                any(part in ("", ".", "..") for part in path.parts) or
+                ":" in path.parts[0]):
+            raise ValueError("El ZIP contiene una ruta no permitida.")
+        mode = (info.external_attr >> 16) & 0xFFFF
+        if stat.S_ISLNK(mode):
+            raise ValueError("El ZIP contiene enlaces simbólicos no permitidos.")
+        if normalized in names:
+            raise ValueError("El ZIP contiene rutas duplicadas.")
+        names.add(normalized)
+        if not info.is_dir():
+            total_size += info.file_size
+            if info.file_size < 0 or total_size > max_uncompressed:
+                raise ValueError("El ZIP supera el tamaño de instalación permitido.")
+
+    root_valid = "Lyrics.exe" in names and any(
+        name.startswith("_internal/") for name in names
+    )
+    nested_valid = any(
+        name.count("/") == 1 and name.endswith("/Lyrics.exe") and
+        any(other.startswith(name.rsplit("/", 1)[0] + "/_internal/")
+            for other in names)
+        for name in names
+    )
+    if not (root_valid or nested_valid):
+        raise ValueError("El ZIP no contiene Lyrics.exe y la carpeta _internal.")
+    return True
+
+
 def find_payload(extract_dir):
     """Acepta ZIP con los archivos directamente o dentro de una carpeta Lyrics/."""
     root = Path(extract_dir)
@@ -80,6 +124,10 @@ def main():
     old_exe = Path(args.exe).resolve()
     if not archive.is_file():
         raise FileNotFoundError(f"No se encontró el ZIP: {archive}")
+    if not install_dir.is_dir() or old_exe.parent != install_dir or old_exe.name.lower() != "lyrics.exe":
+        raise ValueError("La carpeta de instalación o la ruta de Lyrics.exe no son válidas.")
+    if not old_exe.is_file():
+        raise FileNotFoundError(f"No se encontró la aplicación instalada: {old_exe}")
 
     wait_for_process(args.pid)
 
@@ -90,11 +138,7 @@ def main():
     try:
         extracted.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(archive, "r") as zf:
-            # Bloquea rutas absolutas y traversal antes de extraer.
-            for member in zf.infolist():
-                target = (extracted / member.filename).resolve()
-                if target != extracted.resolve() and extracted.resolve() not in target.parents:
-                    raise ValueError("El ZIP contiene una ruta no permitida.")
+            validate_archive(zf)
             zf.extractall(extracted)
 
         payload = find_payload(extracted)
@@ -138,7 +182,12 @@ def main():
             os.replace(backup, install_dir)
             raise FileNotFoundError("No apareció Lyrics.exe después de extraer la actualización.")
 
-        subprocess.Popen([str(new_exe)], cwd=str(install_dir))
+        try:
+            subprocess.Popen([str(new_exe)], cwd=str(install_dir))
+        except OSError:
+            shutil.rmtree(install_dir, ignore_errors=True)
+            os.replace(backup, install_dir)
+            raise
         # La copia de seguridad se conserva para permitir recuperación manual.
         print(f"Lyrics actualizado. Copia anterior: {backup}")
     finally:
