@@ -790,7 +790,7 @@ class LyricsWindow(QWidget):
 
     def christmas_theme_active(self):
         """Allow a manual Christmas preview without changing the calendar schedule."""
-        return bool(self.settings.get("christmas_preview", False)) or self.christmas_theme_active()
+        return bool(self.settings.get("christmas_preview", False)) or is_christmas_day()
 
     def effective_theme(self):
         if self.settings.get("christmas_preview", False):
