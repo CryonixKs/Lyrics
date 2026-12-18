@@ -83,12 +83,13 @@ class ApplicationWiringTests(unittest.TestCase):
             '"ambient_animation": True',
             'if self.settings.get("visualizer_enabled", True):\n                self.switch_audio_capture(bool(value))',
             'def christmas_theme_active',
-            '"christmas_preview": False',
-            '"Probar tema navideño"',
             'duration = 6.5',
         ):
             with self.subTest(marker=marker):
                 self.assertIn(marker, source)
+        self.assertNotIn("christmas_preview", source)
+        self.assertNotIn("Probar tema navideño", source)
+        self.assertIn("El tema navideño se activa automáticamente", source)
 
 
 
