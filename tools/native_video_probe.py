@@ -26,6 +26,9 @@ class Overlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        # QVideoWidget may use a native video surface; request Qt to keep this
+        # translucent overlay above sibling widgets/video surfaces.
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, True)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
