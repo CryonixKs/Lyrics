@@ -11,8 +11,8 @@ Write-Host "[1/3] Instalando dependencias..." -ForegroundColor Cyan
 py -m pip install -r requirements-labs.txt
 Write-Host "[2/3] Comprobando sintaxis..." -ForegroundColor Cyan
 py -m py_compile labs/app.py
-Write-Host "[3/3] Compilando Lyrics Labs..." -ForegroundColor Cyan
-py -m PyInstaller --noconfirm --clean --windowed --onedir `
+Write-Host "[3/3] Compilando Lyrics Labs (ejecutable único)..." -ForegroundColor Cyan
+py -m PyInstaller --noconfirm --clean --windowed --onefile `
     --name "Lyrics Labs" `
     --icon "Lyricsicon.ico" `
     --add-data "labs\web;web" `
@@ -21,5 +21,5 @@ py -m PyInstaller --noconfirm --clean --windowed --onedir `
     --collect-all pythonnet `
     labs/app.py
 Write-Host "Compilación terminada." -ForegroundColor Green
-Write-Host "Ejecutable: dist\Lyrics Labs\Lyrics Labs.exe" -ForegroundColor Green
+Write-Host "Ejecutable: dist\Lyrics Labs.exe" -ForegroundColor Green
 Write-Host "Esta build es independiente de Lyrics Stable." -ForegroundColor Yellow
