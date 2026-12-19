@@ -772,10 +772,19 @@ class LyricsWindow(QWidget):
         self.notify("Vídeo de fondo actualizado")
 
     def on_canvas_frame(self, frame):
+        # Limita el trabajo de decodificación/conversión del Canvas a 30 FPS.
+        # Los fotogramas intermedios se descartan antes de convertirlos a QImage.
+        now = time.monotonic()
+        last_update = getattr(self, "_last_canvas_update", 0.0)
+        if now - last_update < (1.0 / 30.0):
+            return
+        self._last_canvas_update = now
+
         image = frame.toImage()
         if not image.isNull():
-            self.canvas_frame = image.copy()
-        self.update()
+            # QImage usa almacenamiento implícitamente compartido; evitamos la
+            # copia profunda adicional de image.copy().
+            self.canvas_frame = image
 
     def update_canvas_playback(self):
         enabled = (self.settings.get("canvas_enabled", True)
