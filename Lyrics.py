@@ -2246,39 +2246,6 @@ class LyricsWindow(QWidget):
         elif not self.mini:
             self.toggle_fullscreen()
 
-    def nativeEvent(self, eventType, message):
-        # Keep the separate native video window aligned during the same
-        # Win32 move/resize transaction as the Lyrics window.
-        if sys.platform == "win32" and hasattr(self, "native_canvas"):
-            try:
-                import ctypes
-                from ctypes import wintypes
-
-                class WINDOWPOS(ctypes.Structure):
-                    _fields_ = [
-                        ("hwnd", wintypes.HWND),
-                        ("hwndInsertAfter", wintypes.HWND),
-                        ("x", ctypes.c_int),
-                        ("y", ctypes.c_int),
-                        ("cx", ctypes.c_int),
-                        ("cy", ctypes.c_int),
-                        ("flags", wintypes.UINT),
-                    ]
-
-                if self.native_canvas._active and self.native_canvas.isVisible():
-                    pointer = ctypes.cast(int(message), ctypes.POINTER(WINDOWPOS))
-                    position = pointer.contents
-                    if int(position.hwnd or 0) == int(self.winId()):
-                        ctypes.windll.user32.SetWindowPos(
-                            wintypes.HWND(int(self.native_canvas.winId())),
-                            None,
-                            position.x, position.y, position.cx, position.cy,
-                            0x0010 | 0x0004  # SWP_NOACTIVATE | SWP_NOZORDER
-                        )
-            except (TypeError, ValueError, OSError, AttributeError):
-                pass
-        return super().nativeEvent(eventType, message)
-
     def moveEvent(self, event):
         super().moveEvent(event)
         if hasattr(self, "native_canvas"):
