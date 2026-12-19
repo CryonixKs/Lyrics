@@ -1,10 +1,11 @@
-"""Experimental native video rendering probe for Lyrics.
+"""Experimental native video + independent transparent overlay probe.
 
-Run:
+Run from the repository root:
     python tools/native_video_probe.py [path/to/video.mp4]
 
-This is deliberately isolated from Lyrics.py. It tests whether QVideoWidget can
-render a local video behind a transparent QWidget overlay on Windows/Qt.
+The video and overlay are separate top-level windows. This tests a Windows
+composition strategy that avoids placing a QWidget inside QVideoWidget's
+native video surface.
 """
 from __future__ import annotations
 
@@ -18,37 +19,39 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 
 
-class Overlay(QWidget):
-    """Transparent sibling overlay used to validate native video composition."""
-
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
+class OverlayWindow(QWidget):
+    def __init__(self) -> None:
+        flags = (
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.WindowTransparentForInput
+        )
+        super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
-        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
-        # QVideoWidget may use a native video surface; request Qt to keep this
-        # translucent overlay above sibling widgets/video surfaces.
-        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(255, 255, 255, 90), 1))
-        painter.setBrush(QColor(15, 10, 25, 115))
+        painter.setPen(QPen(QColor(255, 255, 255, 150), 2))
+        painter.setBrush(QColor(15, 10, 25, 150))
         painter.drawRoundedRect(self.rect().adjusted(14, 14, -14, -14), 24, 24)
 
-        painter.setPen(QColor(255, 255, 255, 245))
-        title_font = QFont("Segoe UI", 23, QFont.Weight.Bold)
-        painter.setFont(title_font)
-        painter.drawText(self.rect().adjusted(28, 70, -28, -70),
-                         Qt.AlignmentFlag.AlignCenter,
-                         "Lyrics · Native Video")
-
-        painter.setPen(QColor(255, 255, 255, 190))
+        painter.setPen(QColor(255, 255, 255, 255))
+        painter.setFont(QFont("Segoe UI", 23, QFont.Weight.Bold))
+        painter.drawText(
+            self.rect().adjusted(28, 70, -28, -70),
+            Qt.AlignmentFlag.AlignCenter,
+            "Lyrics · Native Video",
+        )
+        painter.setPen(QColor(255, 255, 255, 220))
         painter.setFont(QFont("Segoe UI", 11))
-        painter.drawText(self.rect().adjusted(28, 0, -28, -30),
-                         Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
-                         "Overlay QWidget sobre QVideoWidget · ESC para salir")
+        painter.drawText(
+            self.rect().adjusted(28, 0, -28, -30),
+            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
+            "Ventana transparente independiente · ESC para salir",
+        )
 
 
 class ProbeWindow(QWidget):
@@ -56,16 +59,14 @@ class ProbeWindow(QWidget):
         super().__init__()
         self.setWindowTitle("Lyrics · Native Video Probe")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.resize(520, 760)
+        self.move(250, 100)
 
         self.video = QVideoWidget(self)
         self.video.setGeometry(self.rect())
-        self.video.lower()
 
-        self.overlay = Overlay(self)
-        self.overlay.setGeometry(self.rect())
-        self.overlay.raise_()
+        self.overlay = OverlayWindow()
+        self.overlay.setGeometry(self.frameGeometry())
 
         self.audio = QAudioOutput(self)
         self.audio.setVolume(0.0)
@@ -75,18 +76,39 @@ class ProbeWindow(QWidget):
         self.player.setLoops(QMediaPlayer.Loops.Infinite)
         self.player.setSource(QUrl.fromLocalFile(os.path.abspath(video_path)))
         self.player.errorOccurred.connect(self._show_error)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._sync_overlay()
+        self.overlay.show()
+        self.overlay.raise_()
         self.player.play()
+
+    def moveEvent(self, event) -> None:
+        super().moveEvent(event)
+        self._sync_overlay()
 
     def resizeEvent(self, event) -> None:
         self.video.setGeometry(self.rect())
-        self.overlay.setGeometry(self.rect())
         super().resizeEvent(event)
+        self._sync_overlay()
+
+    def _sync_overlay(self) -> None:
+        if hasattr(self, "overlay"):
+            self.overlay.setGeometry(self.frameGeometry())
+            if self.overlay.isVisible():
+                self.overlay.raise_()
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape:
             self.close()
             return
         super().keyPressEvent(event)
+
+    def closeEvent(self, event) -> None:
+        self.player.stop()
+        self.overlay.close()
+        super().closeEvent(event)
 
     def _show_error(self, _error, message: str) -> None:
         print(f"QMediaPlayer error: {message}", file=sys.stderr)
