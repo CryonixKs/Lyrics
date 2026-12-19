@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Lyrics Labs</title>
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand"><div class="brand-mark">L</div><div><div class="brand-name">Lyrics <span>Labs</span></div><div class="brand-caption">Experimental environment</div></div></div>
+      <div class="channel"><span class="pulse"></span> BUILD EXPERIMENTAL <b>0.1.0</b></div>
+    </header>
+    <section class="hero">
+      <div class="eyebrow">THE NEXT LYRICS EXPERIENCE</div>
+      <h1>Probando nuevas<br><span>posibilidades.</span></h1>
+      <p>Un espacio independiente para experimentar con rendimiento, interfaz y nuevas tecnologías sin afectar Lyrics Stable.</p>
+      <div class="hero-tags"><span>PYTHON CORE</span><span>HTML</span><span>CSS</span><span>JAVASCRIPT</span><span>WEBVIEW2</span></div>
+    </section>
+    <section class="section-heading"><div><div class="eyebrow">LIVE DIAGNOSTICS</div><h2>Rendimiento del equipo</h2></div><div class="live-label"><span class="pulse"></span> Actualización periódica</div></section>
+    <section class="metrics">
+      <article class="metric-card"><div class="metric-top"><span>CPU</span><span class="metric-icon">⌁</span></div><div class="metric-value" id="cpu-value">--<small>%</small></div><div class="meter"><span id="cpu-bar"></span></div><div class="metric-foot">Utilización del procesador</div></article>
+      <article class="metric-card"><div class="metric-top"><span>MEMORIA RAM</span><span class="metric-icon">▤</span></div><div class="metric-value" id="ram-value">--<small>%</small></div><div class="meter"><span id="ram-bar"></span></div><div class="metric-foot" id="ram-detail">Esperando datos del sistema</div></article>
+      <article class="metric-card"><div class="metric-top"><span>INTERFAZ</span><span class="metric-icon">◷</span></div><div class="metric-value" id="fps-value">--<small> FPS</small></div><div class="meter"><span id="fps-bar"></span></div><div class="metric-foot">FPS de esta ventana web</div></article>
+    </section>
+    <section class="notice"><div class="notice-icon">i</div><div><strong>Importante sobre las mediciones</strong><p>Los FPS mostrados aquí corresponden únicamente al ciclo de animación de esta interfaz. No representan los FPS del escritorio de Windows. La medición de presentación del escritorio se investigará por separado.</p></div></section>
+    <section class="bottom-grid">
+      <article class="panel"><div class="eyebrow">ARCHITECTURE</div><h3>Un núcleo. Una nueva interfaz.</h3><p>Python conserva la lógica y las operaciones del sistema. La capa web se encarga de la presentación y las interacciones visuales.</p><div class="stack"><span>PYTHON</span><i>↔</i><span>JAVASCRIPT</span></div></article>
+      <article class="panel status-panel"><div class="eyebrow">BUILD STATUS</div><h3><span class="status-dot"></span> Entorno de pruebas activo</h3><p id="bridge-status">Conectando con el núcleo de Python…</p><div class="version-line"><span>Versión</span><strong id="version-value">0.1.0</strong></div><div class="version-line"><span>Canal</span><strong>Experimental</strong></div></article>
+    </section>
+    <footer><span>LYRICS LABS · CRYONIXKS</span><span>Un espacio para probar, medir y mejorar.</span></footer>
+  </main>
+  <script src="js/app.js"></script>
+</body>
+</html>
