@@ -16,7 +16,7 @@ permissions:
 jobs:
   build-labs:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,13 +24,18 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.12"
 
-      - name: Install Lyrics Labs dependencies
+      - name: Install pinned Lyrics Labs dependencies
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-labs.txt
+          python -m pip install --force-reinstall -r requirements-labs.txt
+
+      - name: Verify Python.NET runtime before packaging
+        shell: pwsh
+        run: |
+          python -c "import clr; print('Python.NET runtime initialized successfully')"
 
       - name: Compile Python and run Labs tests
         shell: pwsh
@@ -38,16 +43,20 @@ jobs:
           python -m compileall -q labs
           python -m unittest labs.test_labs -v
 
-      - name: Build Lyrics Labs (single executable)
+      - name: Build Lyrics Labs as a single executable
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --windowed --onefile --name "Lyrics Labs" --icon "Lyricsicon.ico" --add-data "labs\web;web" --collect-all webview --collect-all clr_loader --collect-all pythonnet labs/app.py
+          if (Test-Path "dist") { Remove-Item "dist" -Recurse -Force }
+          if (Test-Path "build") { Remove-Item "build" -Recurse -Force }
+          python -m PyInstaller --noconfirm --clean --windowed --onefile --name "Lyrics Labs" --icon "Lyricsicon.ico" --add-data "labs\web;web" --hidden-import clr --collect-all webview --collect-all clr_loader --collect-all pythonnet labs/app.py
           if (!(Test-Path "dist/Lyrics Labs.exe")) { throw "No se generó dist/Lyrics Labs.exe" }
+          if (Test-Path "dist/_internal") { throw "La salida no es onefile: existe dist/_internal" }
+          Get-Item "dist/Lyrics Labs.exe" | Format-List Name,Length,FullName
 
-      - name: Upload experimental build
+      - name: Upload experimental executable
         uses: actions/upload-artifact@v4
         with:
-          name: Lyrics-Labs-0.1.0-Windows
+          name: Lyrics-Labs-0.1.1-Windows
           path: dist/Lyrics Labs.exe
           if-no-files-found: error
           retention-days: 7
