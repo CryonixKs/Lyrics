@@ -33,5 +33,69 @@ class LyricsLabsAPITests(unittest.TestCase):
             system_cpu.assert_called_once_with(interval=None)
 
 
+class CanvasFrameOptimizationTests(unittest.TestCase):
+    def test_canvas_frames_are_throttled_and_not_deep_copied(self):
+        import ast
+        import pathlib
+        import time
+
+        source_path = pathlib.Path(__file__).resolve().parents[1] / "Lyrics.py"
+        source = source_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        method = None
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "on_canvas_frame":
+                method = node
+                break
+        self.assertIsNotNone(method, "Lyrics.on_canvas_frame must exist")
+
+        isolated = ast.Module(body=[method], type_ignores=[])
+        ast.fix_missing_locations(isolated)
+        namespace = {"time": time}
+        exec(compile(isolated, str(source_path), "exec"), namespace)
+        on_canvas_frame = namespace["on_canvas_frame"]
+
+        class FakeImage:
+            def __init__(self):
+                self.copy_called = False
+
+            def isNull(self):
+                return False
+
+            def copy(self):
+                self.copy_called = True
+                raise AssertionError("The frame should not be deep-copied")
+
+        class FakeFrame:
+            def __init__(self):
+                self.image = FakeImage()
+                self.conversions = 0
+
+            def toImage(self):
+                self.conversions += 1
+                return self.image
+
+        class FakeWindow:
+            pass
+
+        window = FakeWindow()
+        first = FakeFrame()
+        second = FakeFrame()
+        third = FakeFrame()
+
+        with patch("time.monotonic", side_effect=[1.0, 1.01, 1.04]):
+            on_canvas_frame(window, first)
+            on_canvas_frame(window, second)
+            on_canvas_frame(window, third)
+
+        self.assertIs(window.canvas_frame, first.image)
+        self.assertIs(window.canvas_frame, third.image)
+        self.assertEqual(first.conversions, 1)
+        self.assertEqual(second.conversions, 0, "Intermediate frame should be skipped")
+        self.assertEqual(third.conversions, 1)
+        self.assertFalse(first.image.copy_called)
+        self.assertFalse(third.image.copy_called)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
