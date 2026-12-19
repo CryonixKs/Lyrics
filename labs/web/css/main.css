@@ -1,0 +1,28 @@
+:root{color-scheme:dark;font-family:"Segoe UI",Inter,system-ui,sans-serif;background:#101018;color:#f5f1fa;font-synthesis:none;text-rendering:optimizeLegibility}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;overflow-x:hidden;background:#101018}
+.ambient{position:fixed;width:440px;height:440px;border-radius:50%;filter:blur(110px);opacity:.17;pointer-events:none}
+.ambient-one{top:-210px;left:12%;background:#d95fa8}.ambient-two{right:-220px;top:35%;background:#765be8;opacity:.13}
+.shell{position:relative;width:min(1080px,calc(100% - 64px));margin:0 auto}
+.topbar{height:88px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff12}
+.brand{display:flex;align-items:center;gap:12px}.brand-mark{width:39px;height:39px;display:grid;place-items:center;border-radius:13px;color:white;font-size:22px;font-weight:800;background:linear-gradient(145deg,#f18bbd,#8c6ae8);box-shadow:0 8px 28px #d56da533}
+.brand-name{font-size:17px;font-weight:750;letter-spacing:-.5px}.brand-name span{color:#e98abd}
+.brand-caption,.metric-foot{color:#8d899b;font-size:11px;margin-top:3px}
+.channel,.live-label{display:flex;align-items:center;gap:9px;color:#b7afc4;font-size:10px;letter-spacing:1px}.channel b{color:#e9a2cb;font-weight:650}
+.pulse{width:7px;height:7px;display:inline-block;border-radius:50%;background:#75d7aa;box-shadow:0 0 12px #75d7aa99}
+.hero{padding:76px 0 62px;max-width:670px}.eyebrow{color:#df88b8;font-size:10px;font-weight:750;letter-spacing:2px}
+h1{margin:17px 0 16px;font-size:clamp(43px,6vw,68px);line-height:.99;letter-spacing:-3.5px;font-weight:760}h1 span{color:#e58abd}
+.hero p,.panel p{max-width:590px;color:#a9a3b4;font-size:14px;line-height:1.8}
+.hero-tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:25px}.hero-tags span,.stack span{padding:7px 10px;border:1px solid #ffffff16;border-radius:7px;color:#c7bfd0;font-size:9px;letter-spacing:1px;background:#ffffff06}
+.section-heading{display:flex;justify-content:space-between;align-items:end;margin-bottom:16px}h2{margin:7px 0 0;font-size:22px;letter-spacing:-.7px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.metric-card,.panel{background:linear-gradient(145deg,#1b1a25,#171620);border:1px solid #ffffff12;border-radius:15px;padding:20px;box-shadow:0 15px 45px #00000018}
+.metric-top{display:flex;justify-content:space-between;align-items:center;color:#aaa3b5;font-size:10px;letter-spacing:1.3px;font-weight:700}.metric-icon{color:#e88cbd;font-size:20px}
+.metric-value{margin:18px 0 13px;font-size:37px;font-weight:720;letter-spacing:-1.5px;font-variant-numeric:tabular-nums}.metric-value small{color:#aaa3b5;font-size:13px;letter-spacing:0}
+.meter{height:5px;border-radius:9px;background:#ffffff12;overflow:hidden;margin-bottom:10px}.meter span{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#b878dc,#ec8cba);transition:width .35s ease}
+.notice{display:flex;gap:13px;padding:17px 19px;margin-top:15px;border:1px solid #dca1c32b;border-radius:12px;background:#d78ab00c}.notice-icon{flex:0 0 22px;height:22px;display:grid;place-items:center;border-radius:50%;color:#e7a2c8;background:#e18bbb20;font-weight:800;font-size:12px}
+.notice strong{font-size:12px;color:#e8c4d9}.notice p{margin:5px 0 0;color:#a9a3b4;font-size:11px;line-height:1.65}
+.bottom-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px;margin-top:15px}.panel h3{margin:10px 0 7px;font-size:16px}.panel p{margin:0;font-size:12px}
+.stack{display:flex;align-items:center;gap:10px;margin-top:18px}.stack i{color:#e68abb;font-style:normal}.status-dot{display:inline-block;width:7px;height:7px;margin:0 5px 2px 0;border-radius:50%;background:#75d7aa}
+.version-line{display:flex;justify-content:space-between;margin-top:13px;color:#8d899b;font-size:11px}.version-line strong{color:#ded7e8;font-weight:600}
+footer{display:flex;justify-content:space-between;padding:26px 0 32px;margin-top:13px;color:#777183;font-size:9px;letter-spacing:.8px}
+@media(max-width:720px){.shell{width:min(100% - 32px,560px)}.hero{padding:54px 0 44px}.metrics{grid-template-columns:1fr}.bottom-grid{grid-template-columns:1fr}.section-heading{align-items:start;gap:10px;flex-direction:column}footer{gap:12px;flex-direction:column}.channel{font-size:8px}}
