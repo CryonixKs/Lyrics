@@ -1504,6 +1504,12 @@ class LyricsWindow(QWidget):
                                 and os.path.isfile(self.canvas_path))
         if not native_video_visible:
             p.fillRect(self.rect(), base)
+        else:
+            # Simula la opacidad del Canvas con una capa ligera, sin capturar fotogramas.
+            video_opacity = max(0.1, min(1.0, float(self.settings.get("background_opacity", 0.80))))
+            tint_alpha = int((1.0 - video_opacity) * 255)
+            if tint_alpha:
+                p.fillRect(self.rect(), QColor(8, 6, 14, tint_alpha))
 
         if not self.settings.get("no_background", False):
             # El Canvas es un vídeo fijo: no cambia al cambiar de canción.
@@ -2246,6 +2252,7 @@ class LyricsWindow(QWidget):
 
     def hideEvent(self, event):
         if hasattr(self, "native_canvas"):
+            self.native_canvas.player.pause()
             self.native_canvas.hide()
         super().hideEvent(event)
 
