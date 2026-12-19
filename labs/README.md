@@ -1,4 +1,4 @@
-# Lyrics Labs 0.1.1
+# Lyrics Labs 0.1.2
 
 Prototipo experimental e independiente. Esta etapa valida una arquitectura con Python como núcleo y HTML/CSS/JavaScript como interfaz, usando pywebview con Edge Chromium en Windows.
 
@@ -7,7 +7,7 @@ Prototipo experimental e independiente. Esta etapa valida una arquitectura con P
 - Windows 10/11.
 - Python 3.10 o posterior para ejecutar desde el código fuente.
 - Microsoft Edge WebView2 Runtime.
-- Las dependencias Python están fijadas en `requirements-labs.txt`; se usa pywebview 4.4.1 para evitar la regresión de inicialización de Python.NET observada con pywebview 6.1.
+- Dependencias fijadas en `requirements-labs.txt`; pywebview 4.4.1 se mantiene para evitar la regresión de inicialización de Python.NET observada con pywebview 6.1.
 
 ## Ejecutar desde el código fuente
 
@@ -20,13 +20,11 @@ py labs/app.py
 
 ## Compilar
 
-Desde la raíz del repositorio:
-
 ~~~powershell
 powershell -ExecutionPolicy Bypass -File .\build_labs.ps1
 ~~~
 
-El resultado es un único archivo `dist/Lyrics Labs.exe`. La compilación verifica primero que Python.NET pueda inicializarse y falla si PyInstaller produce una carpeta `_internal` en lugar de un ejecutable único.
+El resultado es un único archivo `dist/Lyrics Labs.exe`. La compilación verifica Python.NET y ejecuta las pruebas antes de empaquetar.
 
 ## Aislamiento
 
@@ -36,20 +34,20 @@ El resultado es un único archivo `dist/Lyrics Labs.exe`. La compilación verifi
 - No publica ni instala actualizaciones.
 - No debe distribuirse como versión estable.
 
-## Alcance actual
+## Diagnósticos 0.1.2
 
-- Ventana nativa Python mediante pywebview.
-- Interfaz local HTML/CSS/JavaScript.
-- Puente explícito JavaScript ↔ Python.
-- Métricas de CPU y RAM mediante psutil.
+- CPU total del sistema y CPU del proceso Lyrics Labs, por separado.
+- RAM total del sistema y memoria residente (RSS) del proceso Lyrics Labs, por separado.
+- CPU de proceso normalizada respecto a la capacidad total del equipo.
+- Gráficas locales con historial reciente de CPU y RAM.
+- Actualización de métricas cada 1.5 segundos.
 - Contador de FPS del ciclo de animación de esta interfaz.
 
-**El contador de FPS de esta prueba no mide los FPS del escritorio de Windows.** La medición del escritorio requiere instrumentación separada y se implementará después de validar esta base.
+**El contador de FPS de esta prueba no mide los FPS del escritorio de Windows.** La medición del escritorio requiere instrumentación separada.
 
-## Próximas pruebas
+## Interpretación
 
-1. Confirmar que Edge WebView2 Runtime inicia correctamente.
-2. Comparar RAM/CPU frente a la interfaz Qt actual en condiciones equivalentes.
-3. Probar respuesta de controles y estabilidad durante varias horas.
-4. Probar vídeo y aceleración por hardware en una etapa separada.
-5. Investigar métricas de presentación del escritorio mediante APIs de Windows/ETW.
+- La CPU del sistema mide la utilización global reportada por psutil.
+- La CPU de Labs mide el consumo del proceso, dividido por el número de procesadores lógicos para expresarlo como porcentaje de la capacidad total del equipo.
+- La RAM de Labs muestra memoria residente (RSS) en MB y su porcentaje aproximado de la memoria física total.
+- Las gráficas mantienen una ventana móvil de las últimas 36 muestras.
