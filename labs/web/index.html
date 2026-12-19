@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Lyrics Labs</title>
+  <title>Lyrics Labs 0.1.2</title>
   <link rel="stylesheet" href="css/main.css">
 </head>
 <body>
@@ -12,24 +12,30 @@
   <main class="shell">
     <header class="topbar">
       <div class="brand"><div class="brand-mark">L</div><div><div class="brand-name">Lyrics <span>Labs</span></div><div class="brand-caption">Experimental environment</div></div></div>
-      <div class="channel"><span class="pulse"></span> BUILD EXPERIMENTAL <b>0.1.0</b></div>
+      <div class="channel"><span class="pulse"></span> BUILD EXPERIMENTAL <b id="build-version">0.1.2</b></div>
     </header>
     <section class="hero">
       <div class="eyebrow">THE NEXT LYRICS EXPERIENCE</div>
-      <h1>Probando nuevas<br><span>posibilidades.</span></h1>
-      <p>Un espacio independiente para experimentar con rendimiento, interfaz y nuevas tecnologías sin afectar Lyrics Stable.</p>
+      <h1>Midiendo cada<br><span>detalle.</span></h1>
+      <p>Diagnósticos separados del equipo y de Lyrics Labs para detectar consumo, picos y oportunidades reales de optimización.</p>
       <div class="hero-tags"><span>PYTHON CORE</span><span>HTML</span><span>CSS</span><span>JAVASCRIPT</span><span>WEBVIEW2</span></div>
     </section>
-    <section class="section-heading"><div><div class="eyebrow">LIVE DIAGNOSTICS</div><h2>Rendimiento del equipo</h2></div><div class="live-label"><span class="pulse"></span> Actualización periódica</div></section>
+    <section class="section-heading"><div><div class="eyebrow">LIVE DIAGNOSTICS</div><h2>Rendimiento en tiempo real</h2></div><div class="live-label"><span class="pulse"></span> Muestreo cada 1.5 segundos</div></section>
     <section class="metrics">
-      <article class="metric-card"><div class="metric-top"><span>CPU</span><span class="metric-icon">⌁</span></div><div class="metric-value" id="cpu-value">--<small>%</small></div><div class="meter"><span id="cpu-bar"></span></div><div class="metric-foot">Utilización del procesador</div></article>
-      <article class="metric-card"><div class="metric-top"><span>MEMORIA RAM</span><span class="metric-icon">▤</span></div><div class="metric-value" id="ram-value">--<small>%</small></div><div class="meter"><span id="ram-bar"></span></div><div class="metric-foot" id="ram-detail">Esperando datos del sistema</div></article>
-      <article class="metric-card"><div class="metric-top"><span>INTERFAZ</span><span class="metric-icon">◷</span></div><div class="metric-value" id="fps-value">--<small> FPS</small></div><div class="meter"><span id="fps-bar"></span></div><div class="metric-foot">FPS de esta ventana web</div></article>
+      <article class="metric-card"><div class="metric-top"><span>CPU · SISTEMA</span><span class="metric-icon">⌁</span></div><div class="metric-value" id="cpu-system-value">--<small>%</small></div><div class="meter"><span id="cpu-system-bar"></span></div><div class="metric-foot">Uso total del procesador</div></article>
+      <article class="metric-card"><div class="metric-top"><span>CPU · LYRICS LABS</span><span class="metric-icon">⌁</span></div><div class="metric-value" id="cpu-labs-value">--<small>%</small></div><div class="meter"><span id="cpu-labs-bar"></span></div><div class="metric-foot">Porcentaje de capacidad total del equipo</div></article>
+      <article class="metric-card"><div class="metric-top"><span>RAM · SISTEMA</span><span class="metric-icon">▤</span></div><div class="metric-value" id="ram-system-value">--<small>%</small></div><div class="meter"><span id="ram-system-bar"></span></div><div class="metric-foot" id="ram-system-detail">Esperando datos…</div></article>
+      <article class="metric-card"><div class="metric-top"><span>RAM · LYRICS LABS</span><span class="metric-icon">▤</span></div><div class="metric-value" id="ram-labs-value">--<small>%</small></div><div class="meter"><span id="ram-labs-bar"></span></div><div class="metric-foot" id="ram-labs-detail">Esperando datos…</div></article>
+      <article class="metric-card"><div class="metric-top"><span>INTERFAZ</span><span class="metric-icon">◷</span></div><div class="metric-value" id="fps-value">--<small> FPS</small></div><div class="meter"><span id="fps-bar"></span></div><div class="metric-foot">FPS del ciclo de animación de esta ventana</div></article>
     </section>
-    <section class="notice"><div class="notice-icon">i</div><div><strong>Importante sobre las mediciones</strong><p>Los FPS mostrados aquí corresponden únicamente al ciclo de animación de esta interfaz. No representan los FPS del escritorio de Windows. La medición de presentación del escritorio se investigará por separado.</p></div></section>
+    <section class="charts-grid">
+      <article class="panel chart-panel"><div class="chart-heading"><div><div class="eyebrow">CPU HISTORY</div><h3>Procesador</h3></div><div class="legend"><span class="legend-system">Sistema</span><span class="legend-labs">Labs</span></div></div><canvas id="cpu-chart" height="112"></canvas></article>
+      <article class="panel chart-panel"><div class="chart-heading"><div><div class="eyebrow">MEMORY HISTORY</div><h3>Memoria RAM</h3></div><div class="legend"><span class="legend-system">Sistema</span><span class="legend-labs">Labs</span></div></div><canvas id="ram-chart" height="112"></canvas></article>
+    </section>
+    <section class="notice"><div class="notice-icon">i</div><div><strong>Cómo leer las mediciones</strong><p>CPU del sistema y CPU de Labs son métricas distintas. La CPU de Labs se normaliza respecto a la capacidad total del equipo. La RAM de Labs muestra su memoria residente (RSS). Los FPS corresponden solo a esta interfaz, no al escritorio de Windows.</p></div></section>
     <section class="bottom-grid">
       <article class="panel"><div class="eyebrow">ARCHITECTURE</div><h3>Un núcleo. Una nueva interfaz.</h3><p>Python conserva la lógica y las operaciones del sistema. La capa web se encarga de la presentación y las interacciones visuales.</p><div class="stack"><span>PYTHON</span><i>↔</i><span>JAVASCRIPT</span></div></article>
-      <article class="panel status-panel"><div class="eyebrow">BUILD STATUS</div><h3><span class="status-dot"></span> Entorno de pruebas activo</h3><p id="bridge-status">Conectando con el núcleo de Python…</p><div class="version-line"><span>Versión</span><strong id="version-value">0.1.0</strong></div><div class="version-line"><span>Canal</span><strong>Experimental</strong></div></article>
+      <article class="panel status-panel"><div class="eyebrow">BUILD STATUS</div><h3><span class="status-dot"></span> Entorno de pruebas activo</h3><p id="bridge-status">Conectando con el núcleo de Python…</p><div class="version-line"><span>Versión</span><strong id="version-value">0.1.2</strong></div><div class="version-line"><span>Canal</span><strong>Experimental</strong></div></article>
     </section>
     <footer><span>LYRICS LABS · CRYONIXKS</span><span>Un espacio para probar, medir y mejorar.</span></footer>
   </main>
