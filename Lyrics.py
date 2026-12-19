@@ -1110,13 +1110,19 @@ class LyricsWindow(QWidget):
     def keep_on_top(self):
         if self.competitive_mode and self.isVisible():
             self.position_competitive_window()
-        if self.pinned and self.isVisible() and sys.platform == "win32":
+        if self.isVisible() and sys.platform == "win32":
             import ctypes
             from ctypes import wintypes
-            # HWND_TOPMOST, sin mover, sin cambiar tamaño y sin activar
-            ctypes.windll.user32.SetWindowPos(
-                wintypes.HWND(int(self.winId())), wintypes.HWND(-1), 0, 0, 0, 0,
-                0x0001 | 0x0002 | 0x0010)
+            # Mantiene el vídeo detrás de Lyrics, pero ambos en el mismo nivel Z.
+            target = wintypes.HWND(-1 if self.pinned else -2)
+            if hasattr(self, "native_canvas") and self.native_canvas.isVisible():
+                ctypes.windll.user32.SetWindowPos(
+                    wintypes.HWND(int(self.native_canvas.winId())), target, 0, 0, 0, 0,
+                    0x0001 | 0x0002 | 0x0010)
+            if self.pinned:
+                ctypes.windll.user32.SetWindowPos(
+                    wintypes.HWND(int(self.winId())), wintypes.HWND(-1), 0, 0, 0, 0,
+                    0x0001 | 0x0002 | 0x0010)
 
     def set_mini(self, on):
         if on == self.mini:
