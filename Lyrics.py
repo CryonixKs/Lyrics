@@ -50,7 +50,7 @@ from lyrics_features import (
 )
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
-                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient)
+                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -609,7 +609,7 @@ class NativeCanvasWindow(QWidget):
     """Ventana nativa de vídeo, separada de la capa de letras."""
     def __init__(self, owner):
         flags = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowTransparentForInput
-        super().__init__(owner, flags)
+        super().__init__(None, flags)
         self.owner = owner
         self.setAttribute(Qt.WA_ShowWithoutActivating, True)
         self.video = QVideoWidget(self)
@@ -628,12 +628,8 @@ class NativeCanvasWindow(QWidget):
 
     def set_active(self, active):
         self._active = bool(active)
-        if self._active:
+        if self._active and self.owner.isVisible():
             self.sync_geometry()
-            self.show()
-            self.player.play()
-            self.raise_()
-            self.owner.raise_()
         else:
             self.player.pause()
             self.hide()
@@ -651,6 +647,10 @@ class NativeCanvasWindow(QWidget):
             self.show()
             self.raise_()
             self.owner.raise_()
+            if self.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                self.player.play()
+        else:
+            self.hide()
 
     def resizeEvent(self, event):
         self.video.setGeometry(self.rect())
@@ -1497,8 +1497,9 @@ class LyricsWindow(QWidget):
 
         if not self.settings.get("no_background", False):
             # El Canvas es un vídeo fijo: no cambia al cambiar de canción.
-            if (not self.settings.get("native_video_renderer", True)
-                    and self.settings.get("canvas_enabled", True) and not self.canvas_frame.isNull()):
+            if self.settings.get("native_video_renderer", True):
+                pass
+            elif self.settings.get("canvas_enabled", True) and not self.canvas_frame.isNull():
                 image = self.canvas_frame
                 iw, ih = image.width(), image.height()
                 scale = max(w / max(1, iw), h / max(1, ih))
@@ -1818,7 +1819,7 @@ class LyricsWindow(QWidget):
         p.save()
         p.setOpacity(max(0.0, min(1.0, progress)))
         p.translate((1.0-progress)*34, 0)
-        panel = QRectF(12, 151, w-24, h-163)
+        panel = QRectF(12, 151, w-24, h-135)
         p.setPen(QPen(QColor(225, 150, 220, 95), 1))
         p.setBrush(QColor(20, 14, 29, 224))
         p.drawRoundedRect(panel, 22, 22)
@@ -2232,6 +2233,11 @@ class LyricsWindow(QWidget):
         super().showEvent(event)
         if hasattr(self, "native_canvas"):
             self.native_canvas.sync_geometry()
+
+    def hideEvent(self, event):
+        if hasattr(self, "native_canvas"):
+            self.native_canvas.hide()
+        super().hideEvent(event)
 
     def closeEvent(self, e):
         self.settings["window_geometry"] = [self.x(), self.y(), self.width(), self.height()]
