@@ -52,7 +52,8 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
-from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtMultimediaWidgets import QVideoWidget
 
 
 # Versión instalada y endpoint público del manifiesto de actualizaciones.
@@ -604,6 +605,59 @@ class Signals(QObject):
     ping = Signal(object)
 
 
+class NativeCanvasWindow(QWidget):
+    """Ventana nativa de vídeo, separada de la capa de letras."""
+    def __init__(self, owner):
+        flags = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowTransparentForInput
+        super().__init__(owner, flags)
+        self.owner = owner
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.video = QVideoWidget(self)
+        self.video.setGeometry(self.rect())
+        self.audio = QAudioOutput(self)
+        self.audio.setVolume(0.0)
+        self.player = QMediaPlayer(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.setVideoOutput(self.video)
+        self.player.setLoops(QMediaPlayer.Loops.Infinite)
+        self._active = False
+
+    def set_source(self, path):
+        self.player.stop()
+        self.player.setSource(QUrl.fromLocalFile(os.path.abspath(path)) if path else QUrl())
+
+    def set_active(self, active):
+        self._active = bool(active)
+        if self._active:
+            self.sync_geometry()
+            self.show()
+            self.player.play()
+            self.raise_()
+            self.owner.raise_()
+        else:
+            self.player.pause()
+            self.hide()
+
+    def sync_geometry(self):
+        if not self.owner:
+            return
+        self.setGeometry(self.owner.geometry())
+        self.video.setGeometry(self.rect())
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(self.rect()), 0 if self.owner.isFullScreen() else 26,
+                            0 if self.owner.isFullScreen() else 26)
+        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
+        if self._active and self.owner.isVisible():
+            self.show()
+            self.raise_()
+            self.owner.raise_()
+
+    def resizeEvent(self, event):
+        self.video.setGeometry(self.rect())
+        self.sync_geometry()
+        super().resizeEvent(event)
+
+
 # ─────────────────────────────────── Interfaz ───────────────────────────────────
 class LyricsWindow(QWidget):
     def __init__(self, reader):
@@ -643,7 +697,7 @@ class LyricsWindow(QWidget):
             "darkening": 0.45, "background_blur": 0.35,
             "animation_enabled": True, "accent": "#e879d5",
             "appearance": "Sakura", "no_background": False,
-            "canvas_enabled": True, "canvas_video_path": "",
+            "canvas_enabled": True, "canvas_video_path": "", "native_video_renderer": True,
             "spotify_volume": 1.0, "window_geometry": None,
             "mini_transition": True, "ambient_animation": True,
             "competitive_corner": "top-right"
@@ -694,20 +748,20 @@ class LyricsWindow(QWidget):
         self.canvas_sink.videoFrameChanged.connect(self.on_canvas_frame)
         self.canvas_player = QMediaPlayer(self)
         self.canvas_audio = QAudioOutput(self)
-        self.canvas_audio.setVolume(0.0)  # el vídeo es solo visual
+        self.canvas_audio.setVolume(0.0)
         self.canvas_player.setAudioOutput(self.canvas_audio)
         self.canvas_player.setVideoSink(self.canvas_sink)
         self.canvas_player.setLoops(QMediaPlayer.Loops.Infinite)
-        if os.path.isfile(self.canvas_path):
-            self.canvas_player.setSource(QUrl.fromLocalFile(os.path.abspath(self.canvas_path)))
-            if self.settings.get("canvas_enabled", True) and not self.settings.get("no_background", False):
-                self.canvas_player.play()
-        else:
+        self.native_canvas = NativeCanvasWindow(self)
+        if not os.path.isfile(self.canvas_path):
             self.canvas_path = default_canvas
-            if os.path.isfile(self.canvas_path):
-                self.canvas_player.setSource(QUrl.fromLocalFile(os.path.abspath(self.canvas_path)))
-                if self.settings.get("canvas_enabled", True) and not self.settings.get("no_background", False):
-                    self.canvas_player.play()
+        if os.path.isfile(self.canvas_path):
+            source = QUrl.fromLocalFile(os.path.abspath(self.canvas_path))
+            self.canvas_player.setSource(source)
+            self.native_canvas.set_source(self.canvas_path)
+        if self.settings.get("native_video_renderer", True):
+            self.canvas_player.pause()
+        self.update_canvas_playback()
 
         self.settings_open = False
         self.settings_progress = 0.0
@@ -763,9 +817,11 @@ class LyricsWindow(QWidget):
         if not path:
             return
         self.canvas_player.stop()
+        self.native_canvas.player.stop()
         self.canvas_frame = QImage()
         self.canvas_path = os.path.abspath(path)
         self.canvas_player.setSource(QUrl.fromLocalFile(self.canvas_path))
+        self.native_canvas.set_source(self.canvas_path)
         self.settings["canvas_video_path"] = self.canvas_path
         self.save_settings()
         self.update_canvas_playback()
@@ -781,11 +837,16 @@ class LyricsWindow(QWidget):
         enabled = (self.settings.get("canvas_enabled", True)
                    and not self.settings.get("no_background", False)
                    and os.path.isfile(self.canvas_path))
-        if enabled:
-            if self.canvas_player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
-                self.canvas_player.play()
-        else:
+        if self.settings.get("native_video_renderer", True):
             self.canvas_player.pause()
+            self.native_canvas.set_active(enabled)
+        else:
+            self.native_canvas.set_active(False)
+            if enabled:
+                if self.canvas_player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+                    self.canvas_player.play()
+            else:
+                self.canvas_player.pause()
         self.update()
 
     def christmas_theme_active(self):
@@ -1436,7 +1497,8 @@ class LyricsWindow(QWidget):
 
         if not self.settings.get("no_background", False):
             # El Canvas es un vídeo fijo: no cambia al cambiar de canción.
-            if self.settings.get("canvas_enabled", True) and not self.canvas_frame.isNull():
+            if (not self.settings.get("native_video_renderer", True)
+                    and self.settings.get("canvas_enabled", True) and not self.canvas_frame.isNull()):
                 image = self.canvas_frame
                 iw, ih = image.width(), image.height()
                 scale = max(w / max(1, iw), h / max(1, ih))
@@ -1525,7 +1587,7 @@ class LyricsWindow(QWidget):
                     self.spotify_audio_capture.stop()
                     self.spotify_audio_capture = None
                 self.audio_levels = [0.025] * 32
-        if key == "canvas_enabled":
+        if key in ("canvas_enabled", "native_video_renderer"):
             self.update_canvas_playback()
         if key == "spotify_only_capture":
             if self.settings.get("visualizer_enabled", True):
@@ -1801,6 +1863,7 @@ class LyricsWindow(QWidget):
                        QFontMetrics(self.font_px(10)).elidedText(current_name, Qt.ElideMiddle, max(50, w-244)))
             self._draw_toggle_row(p, "Canvas de vídeo fijo", "canvas_enabled", 510)
             self._draw_toggle_row(p, "Modo sin fondo", "no_background", 550)
+            self._draw_toggle_row(p, "Renderizado nativo (experimental)", "native_video_renderer", 585)
         elif cat == "Visualizer Studio":
             p.drawText(QPointF(34, 270), "Fuente de audio del visualizador")
             self._draw_toggle_row(p, "Activar visualizer", "visualizer_enabled", 296)
@@ -2085,7 +2148,7 @@ class LyricsWindow(QWidget):
                         self.set_setting(name, not self.settings.get(name, True))
                     elif name == "no_background":
                         self.toggle_no_background()
-                    elif name == "canvas_enabled":
+                    elif name in ("canvas_enabled", "native_video_renderer"):
                         self.set_setting(name, not self.settings.get(name, True))
                     elif name == "choose_canvas_video":
                         self.choose_canvas_video()
@@ -2155,11 +2218,28 @@ class LyricsWindow(QWidget):
         elif not self.mini:
             self.toggle_fullscreen()
 
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        if hasattr(self, "native_canvas"):
+            self.native_canvas.sync_geometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "native_canvas"):
+            self.native_canvas.sync_geometry()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if hasattr(self, "native_canvas"):
+            self.native_canvas.sync_geometry()
+
     def closeEvent(self, e):
         self.settings["window_geometry"] = [self.x(), self.y(), self.width(), self.height()]
         self.save_settings()
         self.tray.hide()
         self.canvas_player.stop()
+        self.native_canvas.player.stop()
+        self.native_canvas.close()
         if self.audio_capture:
             self.audio_capture.stop()
         if self.spotify_audio_capture:
