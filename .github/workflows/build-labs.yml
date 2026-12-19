@@ -1,0 +1,53 @@
+name: Build Lyrics Labs (Experimental)
+
+on:
+  push:
+    branches: [testing/lyrics-labs]
+    paths:
+      - "labs/**"
+      - "requirements-labs.txt"
+      - "build_labs.ps1"
+      - ".github/workflows/build-labs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-labs:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Lyrics Labs dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-labs.txt
+
+      - name: Compile Python and run Labs tests
+        shell: pwsh
+        run: |
+          python -m compileall -q labs
+          python -m unittest labs.test_labs -v
+
+      - name: Build Lyrics Labs
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name "Lyrics Labs" --icon "Lyricsicon.ico" --add-data "labs\web;web" --collect-all webview --collect-all clr_loader --collect-all pythonnet labs/app.py
+          if (!(Test-Path "dist/Lyrics Labs/Lyrics Labs.exe")) { throw "No se generó Lyrics Labs.exe" }
+
+      - name: Upload experimental build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lyrics-Labs-0.1.0-Windows
+          path: dist/Lyrics Labs/
+          if-no-files-found: error
+          retention-days: 7
