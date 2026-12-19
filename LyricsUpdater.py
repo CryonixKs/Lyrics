@@ -135,6 +135,10 @@ def main():
     work_root = Path(tempfile.mkdtemp(prefix="LyricsUpdater_"))
     extracted = work_root / "extracted"
     staged = work_root / "new_install"
+    # La instalación puede estar en otra unidad (por ejemplo E:) mientras
+    # que %TEMP% está en C:. La sustitución final debe prepararse en la
+    # misma unidad que install_dir para que os.replace no cruce volúmenes.
+    install_stage = install_dir.with_name(install_dir.name + "_new_install")
     backup = install_dir.with_name(install_dir.name + "_backup")
     try:
         extracted.mkdir(parents=True, exist_ok=True)
@@ -167,11 +171,19 @@ def main():
             except (OSError, ValueError, TypeError):
                 pass
 
+        # Copiar el payload preparado desde %TEMP% a un staging junto a
+        # la instalación. Esta copia funciona incluso si TEMP y Lyrics
+        # están en unidades diferentes; ambos os.replace siguientes quedan
+        # dentro de la unidad de instalación.
+        if install_stage.exists():
+            shutil.rmtree(install_stage)
+        shutil.copytree(staged, install_stage)
+
         if backup.exists():
             shutil.rmtree(backup)
         os.replace(install_dir, backup)
         try:
-            os.replace(staged, install_dir)
+            os.replace(install_stage, install_dir)
         except Exception:
             os.replace(backup, install_dir)
             raise
@@ -192,6 +204,7 @@ def main():
         # La copia de seguridad se conserva para permitir recuperación manual.
         print(f"Lyrics actualizado. Copia anterior: {backup}")
     finally:
+        shutil.rmtree(install_stage, ignore_errors=True)
         shutil.rmtree(work_root, ignore_errors=True)
 
 
