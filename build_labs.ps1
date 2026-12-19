@@ -17,6 +17,8 @@ py -m PyInstaller --noconfirm --clean --windowed --onedir `
     --icon "Lyricsicon.ico" `
     --add-data "labs\web;web" `
     --collect-all webview `
+    --collect-all clr_loader `
+    --collect-all pythonnet `
     labs/app.py
 Write-Host "Compilación terminada." -ForegroundColor Green
 Write-Host "Ejecutable: dist\Lyrics Labs\Lyrics Labs.exe" -ForegroundColor Green
