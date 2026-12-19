@@ -88,7 +88,6 @@ class CanvasFrameOptimizationTests(unittest.TestCase):
             on_canvas_frame(window, second)
             on_canvas_frame(window, third)
 
-        self.assertIs(window.canvas_frame, first.image)
         self.assertIs(window.canvas_frame, third.image)
         self.assertEqual(first.conversions, 1)
         self.assertEqual(second.conversions, 0, "Intermediate frame should be skipped")
