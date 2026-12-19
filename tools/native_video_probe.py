@@ -1,11 +1,10 @@
-"""Experimental native video + independent transparent overlay probe.
+"""Experimental native video + aligned transparent overlay probe.
 
 Run from the repository root:
     python tools/native_video_probe.py [path/to/video.mp4]
 
-The video and overlay are separate top-level windows. This tests a Windows
-composition strategy that avoids placing a QWidget inside QVideoWidget's
-native video surface.
+The video and overlay are separate top-level windows. Both use the same
+rounded geometry/mask so their visible edges should align.
 """
 from __future__ import annotations
 
@@ -13,10 +12,19 @@ import os
 import sys
 
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
+
+CORNER_RADIUS = 24
+
+
+def rounded_region(width: int, height: int) -> QRegion:
+    path = QPainterPath()
+    path.addRoundedRect(0, 0, max(0, width), max(0, height),
+                        CORNER_RADIUS, CORNER_RADIUS)
+    return QRegion(path.toFillPolygon().toPolygon())
 
 
 class OverlayWindow(QWidget):
@@ -31,12 +39,17 @@ class OverlayWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
 
+    def resizeEvent(self, event) -> None:
+        self.setMask(rounded_region(self.width(), self.height()))
+        super().resizeEvent(event)
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(255, 255, 255, 150), 2))
-        painter.setBrush(QColor(15, 10, 25, 150))
-        painter.drawRoundedRect(self.rect().adjusted(14, 14, -14, -14), 24, 24)
+        bounds = self.rect().adjusted(1, 1, -1, -1)
+        painter.setPen(QPen(QColor(255, 255, 255, 155), 2))
+        painter.setBrush(QColor(15, 10, 25, 48))
+        painter.drawRoundedRect(bounds, CORNER_RADIUS, CORNER_RADIUS)
 
         painter.setPen(QColor(255, 255, 255, 255))
         painter.setFont(QFont("Segoe UI", 23, QFont.Weight.Bold))
@@ -50,7 +63,7 @@ class OverlayWindow(QWidget):
         painter.drawText(
             self.rect().adjusted(28, 0, -28, -30),
             Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom,
-            "Ventana transparente independiente · ESC para salir",
+            "Bordes sincronizados · ESC para salir",
         )
 
 
@@ -66,7 +79,7 @@ class ProbeWindow(QWidget):
         self.video.setGeometry(self.rect())
 
         self.overlay = OverlayWindow()
-        self.overlay.setGeometry(self.frameGeometry())
+        self.overlay.setGeometry(self.geometry())
 
         self.audio = QAudioOutput(self)
         self.audio.setVolume(0.0)
@@ -90,12 +103,15 @@ class ProbeWindow(QWidget):
 
     def resizeEvent(self, event) -> None:
         self.video.setGeometry(self.rect())
+        self.setMask(rounded_region(self.width(), self.height()))
         super().resizeEvent(event)
         self._sync_overlay()
 
     def _sync_overlay(self) -> None:
         if hasattr(self, "overlay"):
-            self.overlay.setGeometry(self.frameGeometry())
+            # Both windows are frameless, so geometry is the same screen rect.
+            self.overlay.setGeometry(self.geometry())
+            self.overlay.setMask(rounded_region(self.width(), self.height()))
             if self.overlay.isVisible():
                 self.overlay.raise_()
 
