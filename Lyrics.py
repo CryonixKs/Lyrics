@@ -1493,11 +1493,15 @@ class LyricsWindow(QWidget):
         christmas = self.christmas_theme_active()
         base = QColor("#101b18" if christmas else "#0d0b14")
         base.setAlphaF(bg_alpha)
-        p.fillRect(self.rect(), base)
+        native_video_visible = (self.settings.get("native_video_renderer", True)
+                                and self.settings.get("canvas_enabled", True)
+                                and os.path.isfile(self.canvas_path))
+        if not native_video_visible:
+            p.fillRect(self.rect(), base)
 
         if not self.settings.get("no_background", False):
             # El Canvas es un vídeo fijo: no cambia al cambiar de canción.
-            if self.settings.get("native_video_renderer", True):
+            if native_video_visible:
                 pass
             elif self.settings.get("canvas_enabled", True) and not self.canvas_frame.isNull():
                 image = self.canvas_frame
