@@ -5,8 +5,9 @@ Prototipo experimental e independiente. Esta etapa valida una arquitectura con P
 ## Requisitos
 
 - Windows 10/11.
-- Python 3.10 o posterior.
-- Microsoft Edge WebView2 Runtime instalado.
+- Python 3.10 o posterior (el proyecto principal puede seguir usando su entorno Python 3.13).
+- Microsoft Edge WebView2 Runtime.
+- Python.NET y el runtime .NET requerido por pywebview; las dependencias de Python se instalan con el archivo de requisitos.
 
 ## Ejecutar desde el código fuente
 
@@ -25,7 +26,7 @@ Desde la raíz del repositorio:
 powershell -ExecutionPolicy Bypass -File .\build_labs.ps1
 ~~~
 
-El resultado se genera en dist/Lyrics Labs/. La compilación usa modo onedir inicialmente para facilitar el diagnóstico de dependencias y del runtime de WebView2.
+El resultado se genera en dist/Lyrics Labs/. La compilación usa modo onedir inicialmente para facilitar el diagnóstico de dependencias y del runtime de WebView2. El runtime de WebView2 se comparte con Windows/Edge y no se empaqueta en esta primera prueba.
 
 ## Aislamiento
 
