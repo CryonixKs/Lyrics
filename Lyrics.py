@@ -621,6 +621,7 @@ class NativeCanvasWindow(QWidget):
         self.player.setVideoOutput(self.video)
         self.player.setLoops(QMediaPlayer.Loops.Infinite)
         self._active = False
+        self._mask_size = None
 
     def set_source(self, path):
         self.player.stop()
@@ -634,27 +635,37 @@ class NativeCanvasWindow(QWidget):
             self.player.pause()
             self.hide()
 
-    def sync_geometry(self):
-        if not self.owner:
+    def _update_shape(self):
+        size = self.size()
+        if size == self._mask_size:
             return
-        self.setGeometry(self.owner.geometry())
-        self.video.setGeometry(self.rect())
+        self._mask_size = size
+        radius = 0 if self.owner.isFullScreen() else 26
         path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), 0 if self.owner.isFullScreen() else 26,
-                            0 if self.owner.isFullScreen() else 26)
+        path.addRoundedRect(QRectF(self.rect()), radius, radius)
         self.setMask(QRegion(path.toFillPolygon().toPolygon()))
-        if self._active and self.owner.isVisible():
+
+    def sync_geometry(self):
+        if not self._active or not self.owner.isVisible():
+            return
+        target = self.owner.geometry()
+        if self.geometry() != target:
+            self.setGeometry(target)
+        if self.video.geometry() != self.rect():
+            self.video.setGeometry(self.rect())
+        self._update_shape()
+        # Show/raise only on the hidden-to-visible transition. Repeating these
+        # operations for every move event causes native-surface flicker.
+        if not self.isVisible():
             self.show()
-            self.raise_()
             self.owner.raise_()
-            if self.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
-                self.player.play()
-        else:
-            self.hide()
+        if self.player.playbackState() != QMediaPlayer.PlaybackState.PlayingState:
+            self.player.play()
 
     def resizeEvent(self, event):
-        self.video.setGeometry(self.rect())
-        self.sync_geometry()
+        if self.video.geometry() != self.rect():
+            self.video.setGeometry(self.rect())
+        self._update_shape()
         super().resizeEvent(event)
 
 
