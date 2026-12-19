@@ -5,6 +5,7 @@ on:
     branches: [testing/lyrics-labs]
     paths:
       - "labs/**"
+      - "Lyrics.py"
       - "requirements-labs.txt"
       - "build_labs.ps1"
       - ".github/workflows/build-labs.yml"
