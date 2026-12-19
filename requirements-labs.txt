@@ -1,4 +1,7 @@
-# Dependencias exclusivas de Lyrics Labs. No sustituyen las de Lyrics Stable.
-pywebview>=6.1,<7
-psutil>=6.0
-pyinstaller>=6.10
+# Dependencias exclusivas de Lyrics Labs.
+# Versiones fijadas para evitar la regresion de arranque de pywebview 6.1 en Windows.
+pywebview==4.4.1
+pythonnet==3.0.5
+clr-loader==0.2.7.post0
+psutil>=6.0,<8
+pyinstaller>=6.10,<7
