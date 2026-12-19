@@ -1,4 +1,4 @@
 # Dependencias exclusivas de Lyrics Labs. No sustituyen las de Lyrics Stable.
-pywebview>=5.4
+pywebview>=6.1,<7
 psutil>=6.0
 pyinstaller>=6.10
