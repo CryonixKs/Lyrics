@@ -1,0 +1,42 @@
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+body {
+  color: #fff;
+  font-family: "Segoe UI", sans-serif;
+  background: radial-gradient(ellipse at 75% 0%, #211a35 0%, #0d0d16 52%, #090a11 100%);
+}
+.ambient {
+  position: absolute; width: 420px; height: 420px; right: 20px; top: -170px;
+  border-radius: 50%; background: #8054c8; filter: blur(70px);
+  opacity: .12; animation: breathe 5.2s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+@keyframes breathe { from { opacity: .08; } to { opacity: .20; } }
+.player {
+  position: relative; width: 100%; height: 100%; padding: 42px;
+  display: flex; flex-direction: column;
+}
+.track { display: flex; align-items: center; gap: 20px; }
+.cover {
+  width: 92px; height: 92px; flex: 0 0 92px; border-radius: 16px;
+  display: grid; place-items: center; font-size: 24px; font-weight: 700;
+  background: linear-gradient(135deg, #d78acb, #544080);
+}
+.metadata h1 { margin: 0 0 7px; font-size: 27px; }
+.metadata p { margin: 0; color: #bcb6ca; font-size: 15px; }
+.lyrics { margin-top: 34px; display: flex; flex-direction: column; gap: 14px; }
+.lyrics p { margin: 0; font-size: 20px; transition: opacity .25s ease, transform .25s ease; }
+.lyrics .active { font-size: 28px; font-weight: 700; opacity: 1; }
+.lyrics .near { color: #c8c1d3; }
+.lyrics .far { color: #91899f; opacity: .78; }
+.lyrics .further { color: #777083; opacity: .55; }
+.controls { margin-top: auto; }
+.progress { height: 4px; border-radius: 2px; background: #393344; overflow: hidden; }
+.progress span { display: block; width: 20%; height: 100%; border-radius: inherit; background: #d68bd2; }
+.times { display: flex; justify-content: space-between; margin-top: 9px; color: #aaa3b7; font-size: 12px; }
+.buttons { display: flex; justify-content: center; align-items: center; gap: 30px; margin-top: 18px; }
+.buttons > span { color: #ddd5e8; font-size: 32px; }
+.buttons button {
+  width: 52px; height: 52px; border: 0; border-radius: 50%;
+  color: #171321; background: #eee5f5; font-size: 22px;
+}
