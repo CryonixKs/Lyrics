@@ -29,10 +29,11 @@ class Bench:
         self.process = None
         try:
             import psutil
+            self.psutil = psutil
             self.process = psutil.Process(os.getpid())
             self.process.cpu_percent(None)
         except Exception:
-            pass
+            self.psutil = None
 
         if engine == "qml":
             from PySide6.QtQuick import QQuickView
@@ -108,8 +109,26 @@ class Bench:
         self._finish_sample(now, fps)
 
     def _finish_sample(self, now, fps):
-        cpu = self.process.cpu_percent(None) if self.process else float("nan")
-        memory_mb = self.process.memory_info().rss / (1024 * 1024) if self.process else float("nan")
+        cpu = float("nan")
+        memory_mb = float("nan")
+        if self.process and self.psutil:
+            # Qt WebEngine spawns renderer/GPU subprocesses; include the full tree.
+            processes = [self.process]
+            try:
+                processes.extend(self.process.children(recursive=True))
+            except self.psutil.Error:
+                pass
+            cpu_values, rss_values = [], []
+            for proc in processes:
+                try:
+                    cpu_values.append(proc.cpu_percent(None))
+                    rss_values.append(proc.memory_info().rss)
+                except self.psutil.Error:
+                    continue
+            if cpu_values:
+                cpu = sum(cpu_values)
+            if rss_values:
+                memory_mb = sum(rss_values) / (1024 * 1024)
         elapsed = now - self.started
         row = (elapsed, float(fps or 0), cpu, memory_mb)
         if elapsed >= WARMUP_SECONDS:
@@ -119,7 +138,7 @@ class Bench:
             label = "CALENTAMIENTO"
         print(
             f"[{label} {row[0]:6.1f}s] FPS: {row[1]:5.1f} | "
-            f"CPU proceso: {row[2]:5.1f}% | RAM RSS: {row[3]:7.1f} MB",
+            f"CPU app + procesos hijos: {row[2]:5.1f}% | RAM RSS: {row[3]:7.1f} MB",
             flush=True,
         )
         if elapsed >= DURATION_SECONDS:
