@@ -11,7 +11,9 @@ from PySide6.QtCore import QTimer, QUrl
 from PySide6.QtWidgets import QApplication
 
 ROOT = Path(__file__).resolve().parent
-DURATION_SECONDS = 120
+WARMUP_SECONDS = 30
+MEASURE_SECONDS = 60
+DURATION_SECONDS = WARMUP_SECONDS + MEASURE_SECONDS
 SAMPLE_MS = 5000
 
 
@@ -108,14 +110,19 @@ class Bench:
     def _finish_sample(self, now, fps):
         cpu = self.process.cpu_percent(None) if self.process else float("nan")
         memory_mb = self.process.memory_info().rss / (1024 * 1024) if self.process else float("nan")
-        row = (now - self.started, float(fps or 0), cpu, memory_mb)
-        self.samples.append(row)
+        elapsed = now - self.started
+        row = (elapsed, float(fps or 0), cpu, memory_mb)
+        if elapsed >= WARMUP_SECONDS:
+            self.samples.append(row)
+            label = "MEDICIÓN"
+        else:
+            label = "CALENTAMIENTO"
         print(
-            f"[{row[0]:6.1f}s] FPS: {row[1]:5.1f} | "
+            f"[{label} {row[0]:6.1f}s] FPS: {row[1]:5.1f} | "
             f"CPU proceso: {row[2]:5.1f}% | RAM RSS: {row[3]:7.1f} MB",
             flush=True,
         )
-        if now - self.started >= DURATION_SECONDS:
+        if elapsed >= DURATION_SECONDS:
             self.shutdown()
 
     def shutdown(self):
