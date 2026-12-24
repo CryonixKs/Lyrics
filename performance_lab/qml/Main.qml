@@ -1,13 +1,9 @@
 import QtQuick
-import QtQuick.Controls
-
-Window {
+Rectangle {
     id: root
     width: 960
     height: 600
-    visible: true
     color: "#0b0b13"
-    title: "Lyrics Rendering Lab — QML"
 
     property string trackTitle: "No Scrubs"
     property string trackArtist: "TLC"
@@ -71,7 +67,7 @@ Window {
             Text { text: "Of his best friend's ride"; color: "#777083"; font.pixelSize: 20; opacity: 0.55 }
         }
 
-        Item { height: 1; Layout.fillHeight: true; width: 1 }
+        Item { height: 64; width: 1 }
 
         Rectangle {
             width: parent.width; height: 4; radius: 2
