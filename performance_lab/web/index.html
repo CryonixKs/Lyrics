@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lyrics Rendering Lab — Web</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambient"></div>
+  <main class="player">
+    <header class="track">
+      <div class="cover">TLC</div>
+      <div class="metadata">
+        <h1 id="title">No Scrubs</h1>
+        <p id="artist">TLC · FanMail</p>
+      </div>
+    </header>
+    <section class="lyrics" aria-label="Lyrics preview">
+      <p class="active">I don't want no scrub</p>
+      <p class="near">A scrub is a guy that can't get no love from me</p>
+      <p class="far">Hanging out the passenger side</p>
+      <p class="further">Of his best friend's ride</p>
+    </section>
+    <footer class="controls">
+      <div class="progress"><span id="progress"></span></div>
+      <div class="times"><span id="elapsed">0:42</span><span>3:34</span></div>
+      <nav class="buttons" aria-label="Playback controls">
+        <span>‹</span><button aria-label="Pause">Ⅱ</button><span>›</span>
+      </nav>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
