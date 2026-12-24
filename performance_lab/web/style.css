@@ -7,7 +7,7 @@ body {
 }
 .ambient {
   position: absolute; width: 420px; height: 420px; right: 20px; top: -170px;
-  border-radius: 50%; background: #8054c8; filter: blur(70px);
+  border-radius: 50%; background: #8054c8;
   opacity: .12; animation: breathe 5.2s ease-in-out infinite alternate;
   will-change: opacity;
 }
