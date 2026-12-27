@@ -267,32 +267,6 @@ def fetch_lyrics(track):
     """Obtiene letras mediante el sistema multiproveedor."""
     return LYRICS_PROVIDERS.fetch(track)
 
-    r = http.get(base + "get", timeout=10, params={
-        **params, "album_name": track.album, "duration": round(track.duration)})
-    if r.status_code == 200:
-        found.append(r.json())
-
-    if not any(x.get("syncedLyrics") for x in found):
-        clean = re.sub(r"\s*(\(.*?\)|\[.*?\]| - .*)", "", track.title).strip()
-        r = http.get(base + "search", timeout=10,
-                     params={**params, "track_name": clean or track.title})
-        r.raise_for_status()
-        found += r.json()
-
-    # Para sincronizar, la duración debe ser casi igual (misma versión)
-    def gap(x):
-        return abs((x.get("duration") or 0) - track.duration)
-
-    synced = [x for x in found if x.get("syncedLyrics") and (not track.duration or gap(x) <= 4)]
-    if synced:
-        return parse_lrc(min(synced, key=gap)["syncedLyrics"]), True, ""
-    if any(x.get("instrumental") and gap(x) <= 4 for x in found):
-        return [], False, "Canción instrumental. Disfrútala ♪"
-    plain = [x for x in found if x.get("plainLyrics")]
-    if plain:
-        lines = min(plain, key=gap)["plainLyrics"].splitlines()
-        return [(0, t.strip()) for t in lines], False, ""
-    return [], False, "No encontré la letra de esta canción"
 
 
 HOTKEYS = {
