@@ -54,7 +54,9 @@ from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGr
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 from PySide6.QtMultimediaWidgets import QVideoWidget
+from providers.manager import LyricsProviderManager
 
+LYRICS_PROVIDERS = LyricsProviderManager()
 
 # Versión instalada y endpoint público del manifiesto de actualizaciones.
 APP_VERSION = "1.0.5"
@@ -262,12 +264,8 @@ def parse_lrc(text):
 
 
 def fetch_lyrics(track):
-    """Devuelve (lineas, sincronizada, mensaje)."""
-    http = requests.Session()
-    http.headers["User-Agent"] = "LetrasSpotify/1.0 (uso personal)"
-    base = "https://lrclib.net/api/"
-    params = {"track_name": track.title, "artist_name": track.artist}
-    found = []
+    """Obtiene letras mediante el sistema multiproveedor."""
+    return LYRICS_PROVIDERS.fetch(track)
 
     r = http.get(base + "get", timeout=10, params={
         **params, "album_name": track.album, "duration": round(track.duration)})

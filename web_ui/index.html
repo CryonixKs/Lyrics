@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111018">
+  <title>Lyrics Rebirth · UI Preview</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- 01 · CONTENEDOR PRINCIPAL: pensado como ventana flotante -->
+  <main class="lyrics-window" id="lyricsWindow">
+    <!-- Fondo ambiental decorativo. En la integración podrá venir de la portada real. -->
+    <div class="ambient-art" aria-hidden="true"></div>
+    <div class="window-shade" aria-hidden="true"></div>
+
+    <!-- 02 · BARRA SUPERIOR ORIGINAL: utilidades de ventana -->
+    <header class="window-bar">
+      <div class="window-brand" aria-label="Lyrics">
+        <span class="brand-symbol">L<span>·</span></span>
+        <span class="brand-name">Lyrics</span>
+      </div>
+      <div class="window-tools">
+        <button class="tool-button" id="pinBtn" type="button" title="Mantener encima" aria-label="Mantener encima">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8l-1 5 3 3v2H6v-2l3-3-1-5Zm4 10v6"/></svg>
+        </button>
+        <button class="tool-button" id="miniBtn" type="button" title="Modo mini" aria-label="Cambiar a modo mini">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 9h16"/></svg>
+        </button>
+        <button class="tool-button" id="blurBtn" type="button" title="Alternar desenfoque" aria-label="Alternar desenfoque">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8c2-4 4 4 6 0s4 4 6 0 3 1 4 0M4 13c2-4 4 4 6 0s4 4 6 0 3 1 4 0M4 18c2-4 4 4 6 0s4 4 6 0 3 1 4 0"/></svg>
+        </button>
+        <button class="tool-button" id="settingsBtn" type="button" title="Configuración" aria-label="Abrir configuración">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6Z"/><path d="m19.1 13.6 1.1.9-1.1 2-1.4-.4a7.8 7.8 0 0 1-1.5.9l-.3 1.5h-2.3l-.4-1.4a7.7 7.7 0 0 1-1.7 0l-.8 1.2-2.1-.9.3-1.5a7.4 7.4 0 0 1-1.1-1.3l-1.5.1-.7-2.2 1.2-.8a7.7 7.7 0 0 1 0-1.7l-1.2-.8.9-2.1 1.5.3a7.4 7.4 0 0 1 1.3-1.1l-.1-1.5 2.2-.7.8 1.2a7.7 7.7 0 0 1 1.7 0l.8-1.2 2.1.9-.3 1.5a7.4 7.4 0 0 1 1.1 1.3l1.5-.1.7 2.2-1.2.8a7.7 7.7 0 0 1 0 1.7Z"/></svg>
+        </button>
+        <button class="tool-button close-look" id="closeLookBtn" type="button" title="Ocultar vista previa" aria-label="Ocultar vista previa">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 03 · CONTENIDO PRINCIPAL: portada e información de la canción -->
+    <section class="track-header">
+      <div class="album-art" aria-label="Portada de demostración No Scrubs">
+        <div class="album-glow"></div>
+        <span class="album-word">TLC</span>
+        <span class="album-caption">FANMAIL</span>
+      </div>
+      <div class="track-info">
+        <span class="track-label">REPRODUCIENDO</span>
+        <h1 id="songTitle">No Scrubs</h1>
+        <p id="artistName">TLC</p>
+      </div>
+      <button class="track-menu" type="button" title="Más opciones" aria-label="Más opciones">•••</button>
+    </section>
+
+    <!-- 04 · LETRAS: varias líneas alrededor de la línea activa -->
+    <section class="lyrics-area" id="lyricsArea" aria-label="Letras de la canción">
+      <div class="lyrics-fade lyrics-fade-top"></div>
+      <div class="lyrics-lines" id="lyricsLines">
+        <p class="lyric-line lyric-past">Hanging out the passenger side</p>
+        <p class="lyric-line lyric-current">Trying to holla at me</p>
+        <p class="lyric-line lyric-next">I don't want no scrub</p>
+        <p class="lyric-line lyric-next lyric-distant">A scrub is a guy that can't get no love from me</p>
+      </div>
+      <div class="lyrics-fade lyrics-fade-bottom"></div>
+    </section>
+
+    <!-- 05 · PROGRESO Y TRANSPORTE -->
+    <section class="player-controls" aria-label="Controles de reproducción">
+      <div class="time-row"><span id="currentTime">3:05</span><span id="duration">3:34</span></div>
+      <input class="seek-bar" id="progress" type="range" min="0" max="214" value="185" aria-label="Progreso de la canción">
+      <div class="transport-row">
+        <button class="transport-button" id="previousBtn" type="button" title="Canción anterior" aria-label="Canción anterior">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 6 8 12l11 6V6Z"/></svg>
+        </button>
+        <button class="main-play-button" id="playBtn" type="button" aria-label="Pausar">
+          <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12"/></svg>
+          <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13L18 12 8 5.5Z"/></svg>
+        </button>
+        <button class="transport-button" id="nextBtn" type="button" title="Canción siguiente" aria-label="Canción siguiente">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 6l11 6-11 6V6Z"/></svg>
+        </button>
+        <span class="transport-spacer"></span>
+        <button class="utility-button" id="transparencyBtn" type="button" title="Alternar transparencia" aria-label="Alternar transparencia">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 21 8v8l-9 5-9-5V8l9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- 06 · MODO MINI: distribución propia, no una reducción del panel -->
+    <section class="mini-layout" id="miniLayout" aria-label="Reproductor mini">
+      <div class="mini-topline">
+        <span class="mini-app-mark">L<span>·</span></span>
+        <div class="mini-track-copy"><strong id="miniSongTitle">No Scrubs</strong><span id="miniArtistName">TLC</span></div>
+        <button class="tool-button mini-expand" id="expandBtn" type="button" title="Expandir" aria-label="Volver a la ventana principal">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M4 16v4h4M20 16v4h-4"/></svg>
+        </button>
+      </div>
+      <div class="mini-lyric-wrap"><p id="miniLyric" class="mini-lyric">Trying to holla at me</p></div>
+      <div class="mini-bottomline">
+        <div class="mini-progress-track"><span id="miniProgressFill"></span></div>
+        <div class="mini-transport">
+          <button class="transport-button" id="miniPreviousBtn" type="button" aria-label="Canción anterior">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 6 8 12l11 6V6Z"/></svg>
+          </button>
+          <button class="mini-play-button" id="miniPlayBtn" type="button" aria-label="Pausar">
+            <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6v12M16 6v12"/></svg>
+            <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13L18 12 8 5.5Z"/></svg>
+          </button>
+          <button class="transport-button" id="miniNextBtn" type="button" aria-label="Canción siguiente">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5v14M5 6l11 6-11 6V6Z"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 07 · CONFIGURACIÓN INTEGRADA: panel sobre la misma ventana -->
+    <section class="settings-panel" id="settingsPanel" aria-label="Configuración de Lyrics" aria-hidden="true">
+      <header class="settings-heading">
+        <div>
+          <span class="settings-eyebrow">LYRICS · PREFERENCIAS</span>
+          <h2>Configuración</h2>
+        </div>
+        <button class="settings-close" id="settingsCloseBtn" type="button" aria-label="Cerrar configuración">×</button>
+      </header>
+
+      <nav class="settings-tabs" aria-label="Categorías de configuración">
+        <button class="settings-tab is-active" type="button" data-settings-tab="background">Background Studio</button>
+        <button class="settings-tab" type="button" data-settings-tab="visualizer">Visualizer Studio</button>
+        <button class="settings-tab" type="button" data-settings-tab="animation">Animation Studio</button>
+        <button class="settings-tab" type="button" data-settings-tab="appearance">Appearance</button>
+      </nav>
+
+      <div class="settings-content">
+        <section class="settings-page is-active" data-settings-page="background">
+          <div class="settings-page-title"><span class="settings-icon">◈</span><div><h3>Fondo y transparencia</h3><p>Personaliza el ambiente visual de Lyrics</p></div></div>
+          <div class="setting-list">
+            <label class="setting-row range-row"><span class="setting-copy"><strong>Blur del fondo</strong><small>Suavidad del fondo ambiental</small></span><span class="range-control"><output id="backgroundBlurValue">35%</output><input id="backgroundBlur" type="range" min="0" max="100" value="35"></span></label>
+            <label class="setting-row range-row"><span class="setting-copy"><strong>Oscurecimiento</strong><small>Intensidad de la capa oscura</small></span><span class="range-control"><output id="darkeningValue">45%</output><input id="darkening" type="range" min="0" max="100" value="45"></span></label>
+            <label class="setting-row range-row"><span class="setting-copy"><strong>Opacidad del fondo</strong><small>Transparencia de la ventana</small></span><span class="range-control"><output id="backgroundOpacityValue">88%</output><input id="backgroundOpacity" type="range" min="10" max="100" value="88"></span></label>
+          </div>
+          <div class="settings-subsection">
+            <div><strong>Vídeo de fondo personalizado</strong><p>El vídeo se mantiene en bucle al cambiar de canción</p></div>
+            <label class="settings-file-button">Elegir mi vídeo…<input id="backgroundVideo" type="file" accept="video/*" hidden></label>
+            <span class="selected-file" id="selectedVideoName">Ningún vídeo elegido</span>
+          </div>
+          <div class="setting-list compact-settings">
+            <label class="setting-row"><span class="setting-copy"><strong>Canvas de vídeo fijo</strong><small>Mantiene estable el área del vídeo</small></span><input class="switch-input" type="checkbox" id="canvasEnabled"><span class="switch-ui"></span></label>
+            <label class="setting-row"><span class="setting-copy"><strong>Modo sin fondo</strong><small>Oculta el fondo ambiental</small></span><input class="switch-input" type="checkbox" id="noBackground"><span class="switch-ui"></span></label>
+            <label class="setting-row"><span class="setting-copy"><strong>Renderizado nativo (experimental)</strong><small>Usa el renderizador nativo cuando esté disponible</small></span><input class="switch-input" type="checkbox" id="nativeRenderer"><span class="switch-ui"></span></label>
+          </div>
+        </section>
+
+        <section class="settings-page" data-settings-page="visualizer">
+          <div class="settings-page-title"><span class="settings-icon">▥</span><div><h3>Fuente de audio del visualizador</h3><p>Configura cómo reacciona el visualizador al sonido</p></div></div>
+          <div class="setting-list compact-settings">
+            <label class="setting-row"><span class="setting-copy"><strong>Activar visualizer</strong><small>Mostrar visualizador de audio</small></span><input class="switch-input" type="checkbox" id="visualizerEnabled" checked><span class="switch-ui"></span></label>
+            <label class="setting-row"><span class="setting-copy"><strong>Capturar solo Spotify</strong><small>Ignora el audio de otras aplicaciones</small></span><input class="switch-input" type="checkbox" id="spotifyOnly" checked><span class="switch-ui"></span></label>
+          </div>
+          <div class="setting-list">
+            <label class="setting-row range-row"><span class="setting-copy"><strong>Altura</strong><small>Altura máxima del visualizador</small></span><span class="range-control"><output id="visualizerHeightValue">28</output><input id="visualizerHeight" type="range" min="8" max="58" value="28"></span></label>
+            <label class="setting-row range-row"><span class="setting-copy"><strong>Velocidad</strong><small>Ritmo de respuesta visual</small></span><span class="range-control"><output id="visualizerSpeedValue">1.0</output><input id="visualizerSpeed" type="range" min="0.2" max="2.5" step="0.1" value="1"></span></label>
+          </div>
+          <div class="settings-choice-grid">
+            <div class="settings-subsection"><div><strong>Estilo</strong><p>Diseño del visualizador</p></div><button class="settings-select" id="visualizerStyle">Spectrum <span>⌄</span></button></div>
+            <div class="settings-subsection"><div><strong>Color</strong><p>Tono principal</p></div><button class="settings-select" id="visualizerColor"><i class="color-dot"></i><span id="visualizerColorName">Rosa</span><span>⌄</span></button></div>
+          </div>
+          <div class="setting-list">
+            <label class="setting-row range-row"><span class="setting-copy"><strong>Volumen Spotify</strong><small>Volumen de la sesión de Spotify</small></span><span class="range-control"><output id="spotifyVolumeValue">100%</output><input id="spotifyVolume" type="range" min="0" max="100" value="100"></span></label>
+          </div>
+          <p class="settings-note">Con la captura exclusiva activada se analiza únicamente Spotify. Desactivada, se analiza el audio general de Windows.</p>
+        </section>
+
+        <section class="settings-page" data-settings-page="animation">
+          <div class="settings-page-title"><span class="settings-icon">✧</span><div><h3>Movimiento de la interfaz</h3><p>Controla los efectos y transiciones de Lyrics</p></div></div>
+          <div class="setting-list compact-settings">
+            <label class="setting-row"><span class="setting-copy"><strong>Animaciones suaves</strong><small>Transiciones y movimientos de la interfaz</small></span><input class="switch-input" type="checkbox" id="animationEnabled" checked><span class="switch-ui"></span></label>
+            <label class="setting-row"><span class="setting-copy"><strong>Transición de Lyrics Mini</strong><small>Anima el cambio entre modos</small></span><input class="switch-input" type="checkbox" id="miniTransition" checked><span class="switch-ui"></span></label>
+            <label class="setting-row"><span class="setting-copy"><strong>Partículas ambientales</strong><small>Pequeños detalles animados en el fondo</small></span><input class="switch-input" type="checkbox" id="ambientAnimation"><span class="switch-ui"></span></label>
+          </div>
+          <p class="settings-note">El tema de Navidad se activa automáticamente durante el periodo festivo configurado en Lyrics.</p>
+        </section>
+
+        <section class="settings-page" data-settings-page="appearance">
+          <div class="settings-page-title"><span class="settings-icon">◐</span><div><h3>Apariencia</h3><p>Temas y posición de los elementos flotantes</p></div></div>
+          <div class="settings-subsection appearance-setting"><div><strong>Tema actual</strong><p id="currentThemeLabel">Sakura</p></div><button class="settings-action" id="changeThemeBtn">Cambiar tema</button></div>
+          <div class="settings-subsection appearance-setting"><div><strong>Posición del modo competitivo</strong><p id="competitivePositionLabel">Esquina superior derecha</p></div><button class="settings-action" id="changePositionBtn">Cambiar posición</button></div>
+          <p class="settings-note">La posición se adapta al tamaño de pantalla y respeta el área de la barra de tareas.</p>
+          <div class="settings-update">
+            <div><strong>Actualizaciones</strong><p id="updateStatus">El estado se comprobará al conectar el actualizador</p></div>
+            <button class="settings-action" id="checkUpdatesBtn">Buscar actualizaciones</button>
+          </div>
+          <p class="settings-footnote">Las descargas automáticas se habilitarán cuando publiquemos un Release.</p>
+        </section>
+      </div>
+      <footer class="settings-footer">Lyrics · Configuración integrada <span>Vista previa de interfaz</span></footer>
+    </section>
+
+  </main>
+  <script src="js/app.js"></script>
+</body>
+</html>

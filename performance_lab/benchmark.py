@@ -37,7 +37,7 @@ class Bench:
 
         if engine == "qml":
             from PySide6.QtQuick import QQuickView
-            from PySide6.QtCore import QUrl
+            
             self.view = QQuickView()
             self.view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
             self.view.setSource(QUrl.fromLocalFile(str(ROOT / "qml" / "Main.qml")))
@@ -52,7 +52,10 @@ class Bench:
             self.view.load(QUrl.fromLocalFile(str(ROOT / "web" / "index.html")))
             self.root = None
 
-        self.view.setWindowTitle(f"Lyrics Rendering Lab — {engine.upper()}")
+        if engine == "qml":
+    self.view.setTitle(f"Lyrics Rendering Lab — {engine.upper()}")
+else:
+    self.view.setWindowTitle(f"Lyrics Rendering Lab — {engine.upper()}")
         self.view.show()
 
         self.tick = QTimer()
