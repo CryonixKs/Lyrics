@@ -574,7 +574,7 @@ class Signals(QObject):
     action = Signal(str)
     notice = Signal(str)
     track = Signal(object)
-    lyrics = Signal(object, object, bool, str)
+    lyrics = Signal(object, object, bool, str, object)
     error = Signal(str)
     update_check = Signal(object)
     update_download = Signal(object)
