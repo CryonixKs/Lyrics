@@ -3,10 +3,11 @@ import re
 import requests
 
 from .base import LyricsProvider, LyricsResult
+from .lyricsfile import parse_lyricsfile
 
 
 def parse_lrc(text):
-    """Convierte LRC en una lista ordenada de (segundos, texto)."""
+    """Convert LRC into an ordered list of (seconds, text)."""
     lines = []
 
     for raw in (text or "").splitlines():
@@ -33,15 +34,22 @@ class LRCLibProvider(LyricsProvider):
 
     @staticmethod
     def _matching(items, duration):
-        """Evita elegir otra versión cuando conocemos la duración."""
+        """Avoid selecting a different recording when duration is known."""
         if not duration:
             return list(items)
-        close = [
+        return [
             item for item in items
             if item.get("duration")
             and abs(float(item["duration"]) - float(duration)) <= 4
         ]
-        return close
+
+    @staticmethod
+    def _word_synced(item):
+        if item.get("hasWordSync") and item.get("lyricsfile"):
+            lines, word_lines = parse_lyricsfile(item["lyricsfile"])
+            if lines and any(word_lines):
+                return lines, word_lines
+        return [], []
 
     def fetch(self, track):
         duration = float(getattr(track, "duration", 0) or 0)
@@ -62,11 +70,9 @@ class LRCLibProvider(LyricsProvider):
 
         with requests.Session() as http:
             http.headers.update({
-                "User-Agent": "Lyrics/1.0 (personal desktop application)"
+                "User-Agent": "Lyrics/1.0 (https://github.com/CryonixKs/Lyrics)"
             })
 
-            # Primero intenta la coincidencia exacta. Un 404 solo significa
-            # que no hubo coincidencia exacta; otros errores sí se notifican.
             response = http.get(
                 self.BASE_URL + "get",
                 timeout=10,
@@ -79,13 +85,9 @@ class LRCLibProvider(LyricsProvider):
             elif response.status_code != 404:
                 response.raise_for_status()
 
-            # Si no hay letra sincronizada, busca por título simplificado.
-            if not any(item.get("syncedLyrics") for item in found):
-                clean = re.sub(
-                    r"\s*(\(.*?\)|\[.*?\]| - .*)",
-                    "",
-                    title,
-                ).strip()
+            # Word-synced Lyricsfile records are preferred over line-only LRC.
+            if not any(self._word_synced(item)[0] or item.get("syncedLyrics") for item in found):
+                clean = re.sub(r"\s*(\(.*?\)|\[.*?\]| - .*)", "", title).strip()
                 response = http.get(
                     self.BASE_URL + "search",
                     timeout=10,
@@ -97,21 +99,34 @@ class LRCLibProvider(LyricsProvider):
                 response.raise_for_status()
                 results = response.json()
                 if isinstance(results, list):
-                    found.extend(
-                        item for item in results if isinstance(item, dict)
-                    )
+                    found.extend(item for item in results if isinstance(item, dict))
 
-        synced = [
-            item for item in found
-            if item.get("syncedLyrics")
+        word_synced = [
+            (item, *self._word_synced(item))
+            for item in found
+            if item.get("hasWordSync") and item.get("lyricsfile")
         ]
-        synced = self._matching(synced, duration)
-
-        if synced:
-            best = min(
-                synced,
-                key=lambda item: self._duration_gap(item, duration),
+        word_synced = [
+            entry for entry in word_synced
+            if entry[1] and self._matching([entry[0]], duration)
+        ]
+        if word_synced:
+            best, lines, word_lines = min(
+                word_synced,
+                key=lambda entry: self._duration_gap(entry[0], duration),
             )
+            return LyricsResult(
+                lines=lines,
+                synced=True,
+                found=True,
+                provider=self.name,
+                word_lines=word_lines,
+            )
+
+        synced = [item for item in found if item.get("syncedLyrics")]
+        synced = self._matching(synced, duration)
+        if synced:
+            best = min(synced, key=lambda item: self._duration_gap(item, duration))
             return LyricsResult(
                 lines=parse_lrc(best["syncedLyrics"]),
                 synced=True,
@@ -119,9 +134,7 @@ class LRCLibProvider(LyricsProvider):
                 provider=self.name,
             )
 
-        instrumental = [
-            item for item in found if item.get("instrumental")
-        ]
+        instrumental = [item for item in found if item.get("instrumental")]
         if self._matching(instrumental, duration):
             return LyricsResult(
                 message="Canción instrumental. Disfrútala ♪",
@@ -129,16 +142,10 @@ class LRCLibProvider(LyricsProvider):
                 provider=self.name,
             )
 
-        plain = [
-            item for item in found if item.get("plainLyrics")
-        ]
+        plain = [item for item in found if item.get("plainLyrics")]
         plain = self._matching(plain, duration)
-
         if plain:
-            best = min(
-                plain,
-                key=lambda item: self._duration_gap(item, duration),
-            )
+            best = min(plain, key=lambda item: self._duration_gap(item, duration))
             return LyricsResult(
                 lines=[
                     (0, line.strip())
