@@ -15,10 +15,14 @@ def parse_lyricsfile(source):
     Line timestamps are (seconds, text). Word timings are per-line lists of
     (text, start_seconds, end_seconds). No timing is guessed or synthesized.
     """
-    if not isinstance(source, str) or not source.strip():
+    if not isinstance(source, str):
         return [], []
+    # Enforce the size cap before checking for blank content, including
+    # whitespace-only input, so oversized payloads cannot bypass the limit.
     if len(source) > MAX_DOCUMENT_CHARS:
         raise ValueError("Lyricsfile exceeds the size limit")
+    if not source.strip():
+        return [], []
 
     try:
         document = yaml.safe_load(source)
