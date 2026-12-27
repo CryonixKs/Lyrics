@@ -1,6 +1,8 @@
 name: Lyrics Feature Tests
 
 on:
+  push:
+    branches: [experimental/word-karaoke]
   pull_request:
     branches: [main]
   workflow_dispatch:
