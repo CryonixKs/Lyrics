@@ -20,7 +20,10 @@ def parse_lyricsfile(source):
     if len(source) > MAX_DOCUMENT_CHARS:
         raise ValueError("Lyricsfile exceeds the size limit")
 
-    document = yaml.safe_load(source)
+    try:
+        document = yaml.safe_load(source)
+    except yaml.YAMLError as exc:
+        raise ValueError("Malformed Lyricsfile YAML") from exc
     if not isinstance(document, dict) or document.get("version") != "1.0":
         return [], []
 
