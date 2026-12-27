@@ -50,7 +50,8 @@ from lyrics_features import (
 )
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
-                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion)
+                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion,
+                           QTextCharFormat, QTextLayout, QTextOption)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -264,8 +265,11 @@ def parse_lrc(text):
 
 
 def fetch_lyrics(track):
-    """Obtiene letras mediante el sistema multiproveedor."""
-    return LYRICS_PROVIDERS.fetch(track)
+    """Obtiene letras detalladas, incluidos los tiempos por palabra si existen."""
+    result = LYRICS_PROVIDERS.fetch_detailed(track)
+    if result is None:
+        return [], False, "No encontré la letra de esta canción", []
+    return result.lines, result.synced, result.message, result.word_lines
 
 
 
@@ -570,7 +574,7 @@ class Signals(QObject):
     action = Signal(str)
     notice = Signal(str)
     track = Signal(object)
-    lyrics = Signal(object, object, bool, str)
+    lyrics = Signal(object, object, bool, str, object)
     error = Signal(str)
     update_check = Signal(object)
     update_download = Signal(object)
@@ -656,6 +660,7 @@ class LyricsWindow(QWidget):
 
         self.track = None
         self.lines, self.synced, self.message = [], False, "Abre Spotify y pon una canción"
+        self.word_lines = []
         self.cover, self.backdrop = None, None
         self.art_data = None
         self.accent = QColor("#b98cff")
@@ -1154,6 +1159,7 @@ class LyricsWindow(QWidget):
     def on_track(self, track):
         if track is None:
             self.track, self.lines, self.cover, self.backdrop = None, [], None, None
+            self.word_lines = []
             self.art_data = None
             self.message = "Abre Spotify y pon una canción"
             return
@@ -1167,12 +1173,13 @@ class LyricsWindow(QWidget):
             self.set_art(track.art)
         if changed:
             self.lines, self.synced, self.scroll, self.manual = [], False, 0.0, 0.0
+            self.word_lines = []
             self.message = "Buscando la letra…"
             if isinstance(self.reader, DemoReader):
                 demo = ["Luces que despiertan la ciudad", "El viento canta bajito",
                         "Alas de colores al volar", "Y yo sigo el caminito",
                         "Brilla la noche sobre el mar", "Todo se vuelve infinito"]
-                self.on_lyrics(track.key, [(i * 5, t) for i, t in enumerate(demo)], True, "")
+                self.on_lyrics(track.key, [(i * 5, t) for i, t in enumerate(demo)], True, "", [])
             elif track.key in self.cache:
                 self.on_lyrics(track.key, *self.cache[track.key])
             else:
@@ -1183,12 +1190,13 @@ class LyricsWindow(QWidget):
             result = fetch_lyrics(track)
             self.cache[track.key] = result
         except (requests.RequestException, ValueError):
-            result = ([], False, "Sin conexión con el servidor de letras")
+            result = ([], False, "Sin conexión con el servidor de letras", [])
         self.signals.lyrics.emit(track.key, *result)
 
-    def on_lyrics(self, key, lines, synced, message):
+    def on_lyrics(self, key, lines, synced, message, word_lines=None):
         if self.track and self.track.key == key:
             self.lines, self.synced, self.message = lines, synced, message
+            self.word_lines = word_lines or []
             self.track_transition_started = time.monotonic()
             self.layout_key = None
 
@@ -2030,6 +2038,65 @@ class LyricsWindow(QWidget):
             self.layout_key, self.layout_cache = key, out
         return self.layout_cache
 
+    def draw_word_synced_line(self, painter, text, words, box, position):
+        """Draw a wrapped line with time-based per-word karaoke highlighting."""
+        layout = QTextLayout(text, painter.font())
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        layout.setTextOption(option)
+
+        layout.beginLayout()
+        y = 0.0
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(box.width())
+            line.setPosition(QPointF(0, y))
+            y += line.height()
+        layout.endLayout()
+
+        formats = []
+        offset = 0
+        accent = QColor(self.accent)
+        for index, (word_text, start, end) in enumerate(words):
+            # If the format omits end_ms, the next word start is a useful
+            # display boundary; no inferred value is written back to data.
+            if end is None and index + 1 < len(words):
+                end = words[index + 1][1]
+            length = len(word_text)
+            if length <= 0 or offset >= len(text):
+                continue
+            length = min(length, len(text) - offset)
+
+            if position < start:
+                color = QColor(255, 255, 255, 145)
+            elif end is not None and end > start and position < end:
+                progress = max(0.0, min(1.0, (position - start) / (end - start)))
+                color = QColor(
+                    round(255 + (accent.red() - 255) * progress),
+                    round(255 + (accent.green() - 255) * progress),
+                    round(255 + (accent.blue() - 255) * progress),
+                    255,
+                )
+            else:
+                color = QColor(accent)
+                color.setAlpha(245)
+
+            text_format = QTextCharFormat()
+            text_format.setForeground(color)
+            text_range = QTextLayout.FormatRange()
+            text_range.start = offset
+            text_range.length = length
+            text_range.format = text_format
+            formats.append(text_range)
+            offset += length
+
+        layout.setFormats(formats)
+        painter.setPen(QColor(255, 255, 255, 255))
+        vertical = max(0.0, (box.height() - y) / 2.0)
+        layout.draw(painter, QPointF(box.x(), box.y() + vertical))
+
     def paint_lyrics(self, p, w, margin, top, bottom):
         font = self.font_px(min(44, max(22, w * 0.054)), QFont.Bold)
         width = (w - 2 * margin) / 1.07
@@ -2084,8 +2151,13 @@ class LyricsWindow(QWidget):
                 q.setPen(glow)
                 for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1)):
                     q.drawText(box.translated(dx, dy), Qt.TextWordWrap, text)
-            q.setPen(QColor(255, 255, 255, alpha))
-            q.drawText(box, Qt.TextWordWrap, text)
+            if (i == active and i < len(self.word_lines) and self.word_lines[i]):
+                self.draw_word_synced_line(
+                    q, text, self.word_lines[i], box, pos
+                )
+            else:
+                q.setPen(QColor(255, 255, 255, alpha))
+                q.drawText(box, Qt.TextWordWrap, text)
             q.restore()
         fade = QLinearGradient(0, 0, 0, bottom - top)
         for stop, alpha in ((0, 0), (0.12, 255), (0.84, 255), (1, 0)):

@@ -1,4 +1,3 @@
-
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 
@@ -10,9 +9,12 @@ class LyricsResult:
     message: str = ""
     found: bool = False
     provider: str = ""
+    # Each line contains (word text, start seconds, optional end seconds).
+    # Empty when the provider only has line-level synchronization.
+    word_lines: list[list[tuple[str, float, float | None]]] = field(default_factory=list)
 
     def legacy_tuple(self):
-        """Mantiene compatibilidad con el Lyrics.py actual."""
+        """Maintains compatibility with the current Lyrics.py interface."""
         return self.lines, self.synced, self.message
 
 
@@ -21,5 +23,5 @@ class LyricsProvider(ABC):
 
     @abstractmethod
     def fetch(self, track) -> LyricsResult:
-        """Busca las letras de una canción."""
+        """Search for lyrics for a track."""
         raise NotImplementedError
