@@ -2038,6 +2038,61 @@ class LyricsWindow(QWidget):
             self.layout_key, self.layout_cache = key, out
         return self.layout_cache
 
+    def draw_word_synced_line(self, painter, text, words, box, position):
+        """Draw a wrapped line with time-based per-word karaoke highlighting."""
+        layout = QTextLayout(text, painter.font())
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        layout.setTextOption(option)
+
+        layout.beginLayout()
+        y = 0.0
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(box.width())
+            line.setPosition(QPointF(0, y))
+            y += line.height()
+        layout.endLayout()
+
+        formats = []
+        offset = 0
+        accent = QColor(self.accent)
+        for index, (word_text, start, end) in enumerate(words):
+            length = len(word_text)
+            if length <= 0 or offset >= len(text):
+                continue
+            length = min(length, len(text) - offset)
+
+            if position < start:
+                color = QColor(255, 255, 255, 145)
+            elif end is not None and end > start and position < end:
+                progress = max(0.0, min(1.0, (position - start) / (end - start)))
+                color = QColor(
+                    round(255 + (accent.red() - 255) * progress),
+                    round(255 + (accent.green() - 255) * progress),
+                    round(255 + (accent.blue() - 255) * progress),
+                    255,
+                )
+            else:
+                color = QColor(accent)
+                color.setAlpha(245)
+
+            text_format = QTextCharFormat()
+            text_format.setForeground(color)
+            text_range = QTextLayout.FormatRange()
+            text_range.start = offset
+            text_range.length = length
+            text_range.format = text_format
+            formats.append(text_range)
+            offset += length
+
+        layout.setFormats(formats)
+        painter.setPen(QColor(255, 255, 255, 255))
+        vertical = max(0.0, (box.height() - y) / 2.0)
+        layout.draw(painter, QPointF(box.x(), box.y() + vertical))
+
     def paint_lyrics(self, p, w, margin, top, bottom):
         font = self.font_px(min(44, max(22, w * 0.054)), QFont.Bold)
         width = (w - 2 * margin) / 1.07
@@ -2092,8 +2147,13 @@ class LyricsWindow(QWidget):
                 q.setPen(glow)
                 for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2), (-1, -1), (1, 1)):
                     q.drawText(box.translated(dx, dy), Qt.TextWordWrap, text)
-            q.setPen(QColor(255, 255, 255, alpha))
-            q.drawText(box, Qt.TextWordWrap, text)
+            if (i == active and i < len(self.word_lines) and self.word_lines[i]):
+                self.draw_word_synced_line(
+                    q, text, self.word_lines[i], box, pos
+                )
+            else:
+                q.setPen(QColor(255, 255, 255, alpha))
+                q.drawText(box, Qt.TextWordWrap, text)
             q.restore()
         fade = QLinearGradient(0, 0, 0, bottom - top)
         for stop, alpha in ((0, 0), (0.12, 255), (0.84, 255), (1, 0)):
