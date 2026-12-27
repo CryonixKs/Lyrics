@@ -50,7 +50,8 @@ from lyrics_features import (
 )
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
-                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion)
+                           QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion,
+                           QTextCharFormat, QTextLayout, QTextOption)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -264,8 +265,11 @@ def parse_lrc(text):
 
 
 def fetch_lyrics(track):
-    """Obtiene letras mediante el sistema multiproveedor."""
-    return LYRICS_PROVIDERS.fetch(track)
+    """Obtiene letras detalladas, incluidos los tiempos por palabra si existen."""
+    result = LYRICS_PROVIDERS.fetch_detailed(track)
+    if result is None:
+        return [], False, "No encontré la letra de esta canción", []
+    return result.lines, result.synced, result.message, result.word_lines
 
 
 
@@ -656,6 +660,7 @@ class LyricsWindow(QWidget):
 
         self.track = None
         self.lines, self.synced, self.message = [], False, "Abre Spotify y pon una canción"
+        self.word_lines = []
         self.cover, self.backdrop = None, None
         self.art_data = None
         self.accent = QColor("#b98cff")
@@ -1154,6 +1159,7 @@ class LyricsWindow(QWidget):
     def on_track(self, track):
         if track is None:
             self.track, self.lines, self.cover, self.backdrop = None, [], None, None
+            self.word_lines = []
             self.art_data = None
             self.message = "Abre Spotify y pon una canción"
             return
@@ -1167,12 +1173,13 @@ class LyricsWindow(QWidget):
             self.set_art(track.art)
         if changed:
             self.lines, self.synced, self.scroll, self.manual = [], False, 0.0, 0.0
+            self.word_lines = []
             self.message = "Buscando la letra…"
             if isinstance(self.reader, DemoReader):
                 demo = ["Luces que despiertan la ciudad", "El viento canta bajito",
                         "Alas de colores al volar", "Y yo sigo el caminito",
                         "Brilla la noche sobre el mar", "Todo se vuelve infinito"]
-                self.on_lyrics(track.key, [(i * 5, t) for i, t in enumerate(demo)], True, "")
+                self.on_lyrics(track.key, [(i * 5, t) for i, t in enumerate(demo)], True, "", [])
             elif track.key in self.cache:
                 self.on_lyrics(track.key, *self.cache[track.key])
             else:
@@ -1183,12 +1190,13 @@ class LyricsWindow(QWidget):
             result = fetch_lyrics(track)
             self.cache[track.key] = result
         except (requests.RequestException, ValueError):
-            result = ([], False, "Sin conexión con el servidor de letras")
+            result = ([], False, "Sin conexión con el servidor de letras", [])
         self.signals.lyrics.emit(track.key, *result)
 
-    def on_lyrics(self, key, lines, synced, message):
+    def on_lyrics(self, key, lines, synced, message, word_lines=None):
         if self.track and self.track.key == key:
             self.lines, self.synced, self.message = lines, synced, message
+            self.word_lines = word_lines or []
             self.track_transition_started = time.monotonic()
             self.layout_key = None
 
