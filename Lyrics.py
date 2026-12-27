@@ -2060,6 +2060,10 @@ class LyricsWindow(QWidget):
         offset = 0
         accent = QColor(self.accent)
         for index, (word_text, start, end) in enumerate(words):
+            # If the format omits end_ms, the next word start is a useful
+            # display boundary; no inferred value is written back to data.
+            if end is None and index + 1 < len(words):
+                end = words[index + 1][1]
             length = len(word_text)
             if length <= 0 or offset >= len(text):
                 continue
