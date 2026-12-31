@@ -138,6 +138,12 @@
     }
   });
 
+  // La barra superior conserva el movimiento de la ventana frameless de Qt.
+  document.querySelector(".window-bar")?.addEventListener("pointerdown", event => {
+    if (event.button !== 0 || event.target.closest("button")) return;
+    window.lyricsHost?.beginMove();
+  });
+
   // En escritorio, Qt WebChannel envía las acciones al controlador Python.
   if (typeof QWebChannel !== "undefined" && window.qt?.webChannelTransport) {
     new QWebChannel(window.qt.webChannelTransport, channel => {
