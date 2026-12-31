@@ -56,11 +56,12 @@ class LyricsProviderManager:
         if errors and len(errors) == len(self.providers):
             raise errors[-1][1]
         from .base import LyricsResult
-        return LyricsResult(
-            found=False,
-            message="No se encontró la letra. Proveedores consultados: "
-                    + (", ".join(attempts) or "ninguno"),
+        message = (
+            "No encontré la letra de esta canción"
+            if not attempts else
+            "No se encontró la letra. Proveedores consultados: " + ", ".join(attempts)
         )
+        return LyricsResult(found=False, message=message)
 
     def fetch(self, track):
         """Compatibility with Lyrics.py: (lines, synced, message)."""
