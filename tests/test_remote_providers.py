@@ -91,9 +91,6 @@ class QRCParserTests(unittest.TestCase):
         lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
         self.assertEqual(lines, [(1.0, "Hello world")])
         self.assertEqual(parts[0], [(2.0, 0.3, "Hello "), (2.3, 0.6, "world")])
-        lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
-        self.assertEqual(lines, [(1.0, "Hello world")])
-        self.assertEqual(parts[0], [(2.0, 0.3, "Hello "), (2.3, 0.6, "world")])
 
 
 
