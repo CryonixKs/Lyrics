@@ -1,13 +1,15 @@
-"""Offline tests for the documented TTML and remote provider adapters."""
+"""Offline tests for remote lyrics providers and timed lyric parsers."""
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from providers.bini import BiniLyricsProvider
-from providers.remote import BetterLyricsKugouProvider, BetterLyricsProvider
+from providers.qrc import parse_qrc_detailed
+from providers.remote import (
+    BetterLyricsKugouProvider, BetterLyricsPortatoProvider, BetterLyricsProvider,
+    parse_qrc,
+)
 from providers.ttml import parse_ttml, parse_ttml_detailed
-from providers.qrc import parse_qrc_detailed
-from providers.qrc import parse_qrc_detailed
 
 
 TRACK = SimpleNamespace(
@@ -27,29 +29,40 @@ TTML = """<?xml version="1.0"?>
 
 
 class Response:
-    def __init__(self, status=200, payload=None):
+    def __init__(self, status=200, payload=None, text=""):
         self.status_code = status
         self.payload = payload or {}
+        self.text = text
+
     def json(self):
         return self.payload
+
     def raise_for_status(self):
         if self.status_code >= 400:
             raise RuntimeError(f"HTTP {self.status_code}")
 
 
-class TTMLParserTests(unittest.TestCase):
-    def test_parses_paragraph_start_and_combines_spans(self):
+class ParserTests(unittest.TestCase):
+    def test_ttml_preserves_syllable_timing(self):
         self.assertEqual(parse_ttml(TTML), [(1.0, "Hello world")])
         lines, parts, level = parse_ttml_detailed(TTML)
-        self.assertEqual(level, "syllable")
-        self.assertEqual(parts[0], [(1.0, 1.0, "Hello "), (2.0, 1.0, "world")])
-        lines, parts, level = parse_ttml_detailed(TTML)
+        self.assertEqual(lines, [(1.0, "Hello world")])
         self.assertEqual(level, "syllable")
         self.assertEqual(parts[0], [(1.0, 1.0, "Hello "), (2.0, 1.0, "world")])
 
-    def test_rejects_malformed_or_oversized_xml(self):
+    def test_ttml_rejects_malformed_or_oversized_xml(self):
         self.assertEqual(parse_ttml("<broken"), [])
         self.assertEqual(parse_ttml("x" * 2_000_001), [])
+
+    def test_qrc_preserves_word_timing(self):
+        qrc = """<QrcInfos><LyricInfo><Lyric_1 LyricContent="[ti:Song]
+[ar:Artist]
+[1000,900]Hello (1000,300)world(1300,600)
+"/></LyricInfo></QrcInfos>"""
+        self.assertEqual(parse_qrc(qrc, "Song", "Artist"), [(1.0, "Hello world")])
+        lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
+        self.assertEqual(lines, [(1.0, "Hello world")])
+        self.assertEqual(parts[0], [(2.0, 0.3, "Hello "), (2.3, 0.6, "world")])
 
 
 class RemoteProviderTests(unittest.TestCase):
@@ -59,6 +72,7 @@ class RemoteProviderTests(unittest.TestCase):
         result = BetterLyricsProvider().fetch(TRACK)
         self.assertTrue(result.found)
         self.assertTrue(result.synced)
+        self.assertEqual(result.sync_level, "syllable")
         self.assertEqual(result.lines, [(1.0, "Hello world")])
         self.assertIn("/getLyrics", get.call_args.args[0])
 
@@ -75,36 +89,31 @@ class RemoteProviderTests(unittest.TestCase):
         result = BetterLyricsKugouProvider().fetch(TRACK)
         self.assertTrue(result.found)
         self.assertTrue(result.synced)
-        self.assertEqual(
-            result.lines, [(1.0, "First line"), (3.5, "Second line")]
-        )
+        self.assertEqual(result.lines, [(1.0, "First line"), (3.5, "Second line")])
 
-
-class QRCParserTests(unittest.TestCase):
-    def test_parses_qq_word_timed_line(self):
-        from providers.remote import parse_qrc
-        qrc = """<QrcInfos><LyricInfo><Lyric_1 LyricContent="[ti:Song]
-[ar:Artist]
-[1000,900]Hello (1000,300)world(1300,600)
+    @patch("providers.remote.requests.get")
+    def test_portato_provider_keeps_word_parts(self, get):
+        qrc = """<QrcInfos><LyricInfo><Lyric_1 LyricContent="[1000,900]Hello (1000,300)world(1300,600)
 "/></LyricInfo></QrcInfos>"""
-        self.assertEqual(parse_qrc(qrc, "Song", "Artist"), [(1.0, "Hello world")])
-        lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
-        self.assertEqual(lines, [(1.0, "Hello world")])
-        self.assertEqual(parts[0], [(2.0, 0.3, "Hello "), (2.3, 0.6, "world")])
+        get.return_value = Response(payload={"lyrics": qrc})
+        result = BetterLyricsPortatoProvider().fetch(TRACK)
+        self.assertTrue(result.found)
+        self.assertEqual(result.sync_level, "word")
+        self.assertEqual(len(result.parts[0]), 2)
 
-
-
-class BiniLyricsTests(unittest.TestCase):
     @patch("providers.bini.requests.get")
     def test_bini_search_then_downloads_ttml(self, get):
-        search = Response(payload={"results": [{"lyricsUrl": "https://example.test/lyrics.ttml"}]})
-        lyric = SimpleNamespace(status_code=200, text=TTML, raise_for_status=lambda: None)
+        search = Response(payload={"results": [
+            {"lyricsUrl": "https://example.test/lyrics.ttml"}
+        ]})
+        lyric = Response(text=TTML)
         get.side_effect = [search, lyric]
         result = BiniLyricsProvider().fetch(TRACK)
         self.assertTrue(result.found)
         self.assertEqual(result.provider, "BiniLyrics")
         self.assertEqual(result.lines, [(1.0, "Hello world")])
         self.assertEqual(get.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
