@@ -1,4 +1,7 @@
-"""Fallback and manual-selection orchestration for lyrics providers."""
+"""Provider selection, automatic fallback and short-lived lyric cache."""
+from collections import OrderedDict
+import time
+
 from .bini import BiniLyricsProvider
 from .lrclib import LRCLibProvider
 from .remote import (
@@ -7,9 +10,9 @@ from .remote import (
 
 
 class LyricsProviderManager:
-    """Tries providers in priority order and keeps the legacy UI tuple API."""
+    """Tries providers in priority order and preserves the legacy tuple API."""
 
-    def __init__(self, providers=None, selected_provider="Auto"):
+    def __init__(self, providers=None, selected_provider="Auto", cache_ttl=600, cache_size=128):
         self.providers = list(providers) if providers is not None else [
             BetterLyricsProvider(),
             BiniLyricsProvider(),
@@ -20,10 +23,14 @@ class LyricsProviderManager:
         self.selected_provider = selected_provider
         self.current_provider = None
         self.last_attempts = []
+        self.cache_ttl = max(0, float(cache_ttl))
+        self.cache_size = max(1, int(cache_size))
+        self._cache = OrderedDict()
 
     def register(self, provider):
         if all(p.name.lower() != provider.name.lower() for p in self.providers):
             self.providers.append(provider)
+            self._cache.clear()
 
     def available_providers(self):
         return ["Auto"] + [p.name for p in self.providers]
@@ -36,6 +43,7 @@ class LyricsProviderManager:
     def set_priority(self, provider_names):
         order = {name.lower(): i for i, name in enumerate(provider_names)}
         self.providers.sort(key=lambda p: order.get(p.name.lower(), len(order)))
+        self._cache.clear()
 
     def _ordered(self):
         if self.selected_provider == "Auto":
@@ -44,10 +52,45 @@ class LyricsProviderManager:
                        if p.name.lower() == self.selected_provider.lower()), None)
         if chosen is None:
             raise ValueError(f"Proveedor no disponible: {self.selected_provider}")
-        # Manual choice is tried first; automatic fallback still checks the rest.
+        # Manual preference is tried first; automatic fallback remains enabled.
         return [chosen] + [p for p in self.providers if p is not chosen]
 
+    @staticmethod
+    def _track_key(track):
+        return (
+            getattr(track, "title", ""),
+            getattr(track, "artist", ""),
+            getattr(track, "album", ""),
+            round(float(getattr(track, "duration", 0) or 0)),
+        )
+
+    def _cache_get(self, key):
+        entry = self._cache.get(key)
+        if not entry:
+            return None
+        expires, result = entry
+        if time.monotonic() >= expires:
+            self._cache.pop(key, None)
+            return None
+        self._cache.move_to_end(key)
+        return result
+
+    def _cache_put(self, key, result):
+        if self.cache_ttl <= 0 or not result or not result.found:
+            return
+        self._cache[key] = (time.monotonic() + self.cache_ttl, result)
+        self._cache.move_to_end(key)
+        while len(self._cache) > self.cache_size:
+            self._cache.popitem(last=False)
+
     def fetch_result(self, track):
+        cache_key = (self._track_key(track), self.selected_provider)
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            self.current_provider = cached.provider
+            self.last_attempts = [cached.provider] if cached.provider else []
+            return cached
+
         errors, attempts = [], []
         self.current_provider = None
         for provider in self._ordered():
@@ -57,6 +100,7 @@ class LyricsProviderManager:
                     self.current_provider = provider.name
                     self.last_attempts = attempts + [provider.name]
                     result.provider = result.provider or provider.name
+                    self._cache_put(cache_key, result)
                     return result
                 attempts.append(provider.name)
             except Exception as exc:
