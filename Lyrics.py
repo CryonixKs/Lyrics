@@ -911,6 +911,7 @@ class LyricsWindow(QWidget):
             scripts.append("window.LyricsUI.setMiniMode(" + ("true" if self.mini else "false") + ");")
             scripts.append("window.LyricsUI.setPinned(" + ("true" if self.pinned else "false") + ");")
             scripts.append("window.LyricsUI.setBlurred(" + ("true" if self.blur else "false") + ");")
+            scripts.append("window.LyricsUI.setTransparent(" + ("true" if self.blur else "false") + ");")
             self._web_last_visual_state = visual_state
         if scripts:
             self.web_view.page().runJavaScript("if(window.LyricsUI){" + "".join(scripts) + "}")
