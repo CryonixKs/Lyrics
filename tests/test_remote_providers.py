@@ -71,5 +71,15 @@ class RemoteProviderTests(unittest.TestCase):
         )
 
 
+class QRCParserTests(unittest.TestCase):
+    def test_parses_qq_word_timed_line(self):
+        from providers.remote import parse_qrc
+        qrc = """<QrcInfos><LyricInfo><Lyric_1 LyricContent="[ti:Song]
+[ar:Artist]
+[1000,900]Hello (1000,300)world(1300,600)
+"/></LyricInfo></QrcInfos>"""
+        self.assertEqual(parse_qrc(qrc, "Song", "Artist"), [(1.0, "Hello world")])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
