@@ -5,7 +5,8 @@ import requests
 
 from .base import LyricsProvider, LyricsResult
 from .lrclib import parse_lrc
-from .ttml import parse_ttml
+from .ttml import parse_ttml, parse_ttml_detailed
+from .qrc import parse_qrc_detailed
 
 
 class BetterLyricsProvider(LyricsProvider):
@@ -43,14 +44,17 @@ class BetterLyricsProvider(LyricsProvider):
             return LyricsResult(provider=self.name)
         response.raise_for_status()
         payload = response.json()
-        lines = parse_ttml(payload.get("ttml", ""))
+        lines, parts, sync_level = parse_ttml_detailed(payload.get("ttml", ""))
         if not lines:
             return LyricsResult(provider=self.name)
         return LyricsResult(
             lines=lines,
+            parts=parts,
+            sync_level=sync_level,
             synced=True,
             found=True,
             provider=self.name,
+            source_url="https://docs.betterlyrics.org/",
         )
 
 
@@ -182,10 +186,13 @@ class BetterLyricsPortatoProvider(LyricsProvider):
             return LyricsResult(provider=self.name)
         response.raise_for_status()
         payload = response.json()
-        lines = parse_qrc(payload.get("lyrics", ""), title, artist)
+        lines, parts = parse_qrc_detailed(payload.get("lyrics", ""), title, artist)
         return LyricsResult(
             lines=lines,
+            parts=parts,
+            sync_level="word" if any(parts) else "line",
             synced=bool(lines),
             found=bool(lines),
             provider=self.name,
+            source_url="https://docs.betterlyrics.org/",
         )
