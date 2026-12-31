@@ -838,7 +838,7 @@ class LyricsWindow(QWidget):
     def _on_web_action(self, action, value=0.0):
         actions = {
             "play": "play", "previous": "prev", "next": "next",
-            "mini": "mini", "pin": "pin", "blur": "blur", "settings": "settings",
+            "mini": "mini", "pin": "pin", "blur": "blur", "transparency": "blur", "settings": "settings",
         }
         if action == "seek":
             self.notify("La búsqueda de posición aún no está disponible")
