@@ -655,10 +655,15 @@ class NativeCanvasWindow(QWidget):
 class WebUIBridge(QObject):
     """Puente entre los eventos de la interfaz web y el controlador nativo."""
     action = Signal(str, float)
+    moveRequested = Signal()
 
     @Slot(str, float)
     def sendAction(self, name, value=0.0):
         self.action.emit(str(name), float(value))
+
+    @Slot()
+    def beginMove(self):
+        self.moveRequested.emit()
 
 
 class LyricsWindow(QWidget):
@@ -821,6 +826,7 @@ class LyricsWindow(QWidget):
         self.web_view.page().setBackgroundColor(Qt.transparent)
         self.web_bridge = WebUIBridge(self)
         self.web_bridge.action.connect(self._on_web_action)
+        self.web_bridge.moveRequested.connect(self._start_web_move)
         self.web_channel = QWebChannel(self.web_view.page())
         self.web_channel.registerObject("lyricsHost", self.web_bridge)
         self.web_view.page().setWebChannel(self.web_channel)
@@ -829,6 +835,11 @@ class LyricsWindow(QWidget):
         self.web_view.load(QUrl.fromLocalFile(resource_path(os.path.join("web_ui", "index.html"))))
         self.web_view.setGeometry(self.rect())
         self.web_view.show()
+
+    def _start_web_move(self):
+        handle = self.windowHandle()
+        if handle is not None and hasattr(handle, "startSystemMove"):
+            handle.startSystemMove()
 
     def _on_web_loaded(self, ok):
         self._web_loaded = bool(ok)
