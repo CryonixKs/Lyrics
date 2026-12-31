@@ -270,6 +270,8 @@ def fetch_lyrics(track):
     if result.found and result.provider:
         source = "Fuente: " + result.provider
         message = (message + " · " + source) if message else source
+    if result.attribution:
+        message = (message + " · " + result.attribution) if message else result.attribution
     return lines, synced, message
 
 
