@@ -3,8 +3,10 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from providers.bini import BiniLyricsProvider
 from providers.remote import BetterLyricsKugouProvider, BetterLyricsProvider
 from providers.ttml import parse_ttml, parse_ttml_detailed
+from providers.qrc import parse_qrc_detailed
 from providers.qrc import parse_qrc_detailed
 
 
@@ -38,6 +40,9 @@ class Response:
 class TTMLParserTests(unittest.TestCase):
     def test_parses_paragraph_start_and_combines_spans(self):
         self.assertEqual(parse_ttml(TTML), [(1.0, "Hello world")])
+        lines, parts, level = parse_ttml_detailed(TTML)
+        self.assertEqual(level, "syllable")
+        self.assertEqual(parts[0], [(1.0, 1.0, "Hello "), (2.0, 1.0, "world")])
         lines, parts, level = parse_ttml_detailed(TTML)
         self.assertEqual(level, "syllable")
         self.assertEqual(parts[0], [(1.0, 1.0, "Hello "), (2.0, 1.0, "world")])
@@ -86,7 +91,23 @@ class QRCParserTests(unittest.TestCase):
         lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
         self.assertEqual(lines, [(1.0, "Hello world")])
         self.assertEqual(parts[0], [(2.0, 0.3, "Hello "), (2.3, 0.6, "world")])
+        lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
+        self.assertEqual(lines, [(1.0, "Hello world")])
+        self.assertEqual(parts[0], [(2.0, 0.3, "Hello "), (2.3, 0.6, "world")])
 
+
+
+class BiniLyricsTests(unittest.TestCase):
+    @patch("providers.bini.requests.get")
+    def test_bini_search_then_downloads_ttml(self, get):
+        search = Response(payload={"results": [{"lyricsUrl": "https://example.test/lyrics.ttml"}]})
+        lyric = SimpleNamespace(status_code=200, text=TTML, raise_for_status=lambda: None)
+        get.side_effect = [search, lyric]
+        result = BiniLyricsProvider().fetch(TRACK)
+        self.assertTrue(result.found)
+        self.assertEqual(result.provider, "BiniLyrics")
+        self.assertEqual(result.lines, [(1.0, "Hello world")])
+        self.assertEqual(get.call_count, 2)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
