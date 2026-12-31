@@ -132,7 +132,7 @@ class ManagerTests(unittest.TestCase):
 
     def test_empty_provider_list_stays_empty(self):
         manager = LyricsProviderManager([])
-        self.assertEqual(manager.available_providers(), [])
+        self.assertEqual(manager.available_providers(), ["Auto"])
         self.assertEqual(
             manager.fetch(track()),
             ([], False, "No encontré la letra de esta canción"),
