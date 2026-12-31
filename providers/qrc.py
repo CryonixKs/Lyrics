@@ -1,4 +1,4 @@
-"""QQ QRC parser retaining word-level timing."""
+"""QQ QRC parser retaining word-level timing, even when XML normalizes newlines."""
 import html
 import re
 import xml.etree.ElementTree as ET
@@ -15,18 +15,21 @@ def parse_qrc_detailed(source, title="", artist=""):
             "",
         )
     except ET.ParseError:
-        # Some QRC feeds wrap line breaks inside an XML attribute, which is
-        # not valid XML. Recover the attribute payload rather than losing it.
         match = re.search(r'LyricContent="(.*?)"', source, re.DOTALL)
         if match:
             source = match.group(1)
     source = html.unescape(source)
+
     rows, all_parts = [], []
-    for raw in source.splitlines():
-        match = re.match(r"^\[(\d+),(\d+)\](.*)$", raw.strip())
-        if not match:
-            continue
-        line_start, rest = int(match.group(1)), match.group(3)
+    # XML parsers normalize literal newlines inside attributes to spaces.
+    # Match timestamp blocks globally instead of relying on splitlines().
+    blocks = re.finditer(
+        r"\[(\d+),(\d+)\](.*?)(?=\[\d+,\d+\]|$)",
+        source,
+        re.DOTALL,
+    )
+    for header in blocks:
+        line_start, rest = int(header.group(1)), header.group(3)
         tokens = list(re.finditer(r"\((\d+),(\d+)\)", rest))
         words, parts = [], []
         for index, token in enumerate(tokens):
@@ -40,11 +43,14 @@ def parse_qrc_detailed(source, title="", artist=""):
             words.append(rest.strip())
         line = "".join(words).strip()
         normalized = re.sub(r"[^a-z0-9]", "", line.lower())
-        if not line or (title and normalized == re.sub(r"[^a-z0-9]", "", title.lower())):
+        if not line:
+            continue
+        if title and normalized == re.sub(r"[^a-z0-9]", "", title.lower()):
             continue
         if artist and normalized == re.sub(r"[^a-z0-9]", "", artist.lower()):
             continue
         rows.append((line_start / 1000, line))
         all_parts.append(parts)
+
     order = sorted(range(len(rows)), key=lambda i: rows[i][0])
     return [rows[i] for i in order], [all_parts[i] for i in order]
