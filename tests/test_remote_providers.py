@@ -57,7 +57,7 @@ class ParserTests(unittest.TestCase):
     def test_qrc_preserves_word_timing(self):
         qrc = """<QrcInfos><LyricInfo><Lyric_1 LyricContent="[ti:Song]
 [ar:Artist]
-[1000,900]Hello (1000,300)world(1300,600)
+[1000,900](1000,300)Hello (1300,600)world
 "/></LyricInfo></QrcInfos>"""
         self.assertEqual(parse_qrc(qrc, "Song", "Artist"), [(1.0, "Hello world")])
         lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
@@ -93,7 +93,7 @@ class RemoteProviderTests(unittest.TestCase):
 
     @patch("providers.remote.requests.get")
     def test_portato_provider_keeps_word_parts(self, get):
-        qrc = """<QrcInfos><LyricInfo><Lyric_1 LyricContent="[1000,900]Hello (1000,300)world(1300,600)
+        qrc = """<QrcInfos><LyricInfo><Lyric_1 LyricContent="[1000,900](1000,300)Hello (1300,600)world
 "/></LyricInfo></QrcInfos>"""
         get.return_value = Response(payload={"lyrics": qrc})
         result = BetterLyricsPortatoProvider().fetch(TRACK)
