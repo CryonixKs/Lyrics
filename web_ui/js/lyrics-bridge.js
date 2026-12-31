@@ -58,10 +58,19 @@
       safeText(byId("miniSongTitle"), track.title, "Sin reproducción");
       safeText(byId("miniArtistName"), track.artist, "");
       safeText(byId("duration"), this.formatTime(track.duration));
-      const art = byId("albumArtImage");
-      if (art && typeof track.artworkUrl === "string") {
-        art.src = track.artworkUrl;
-        art.hidden = false;
+      const art = document.querySelector(".album-art");
+      if (art && typeof track.artworkUrl === "string" && track.artworkUrl) {
+        let image = art.querySelector("img.cover-art-photo");
+        if (!image) {
+          image = document.createElement("img");
+          image.className = "cover-art-photo";
+          image.alt = "Portada del álbum";
+          image.style.cssText = "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit";
+          art.style.position = "relative";
+          art.append(image);
+        }
+        image.src = track.artworkUrl;
+        art.querySelectorAll(".album-word,.album-caption").forEach(node => { node.hidden = true; });
       }
       if (Array.isArray(track.lyrics)) renderLyrics(track.lyrics, track.activeIndex || 0);
       this.updatePlayback({ playing: Boolean(track.playing) });
