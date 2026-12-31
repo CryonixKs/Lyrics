@@ -4,7 +4,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from providers.remote import BetterLyricsKugouProvider, BetterLyricsProvider
-from providers.ttml import parse_ttml
+from providers.ttml import parse_ttml, parse_ttml_detailed
+from providers.qrc import parse_qrc_detailed
 
 
 TRACK = SimpleNamespace(
@@ -37,6 +38,9 @@ class Response:
 class TTMLParserTests(unittest.TestCase):
     def test_parses_paragraph_start_and_combines_spans(self):
         self.assertEqual(parse_ttml(TTML), [(1.0, "Hello world")])
+        lines, parts, level = parse_ttml_detailed(TTML)
+        self.assertEqual(level, "syllable")
+        self.assertEqual(parts[0], [(1.0, 1.0, "Hello "), (2.0, 1.0, "world")])
 
     def test_rejects_malformed_or_oversized_xml(self):
         self.assertEqual(parse_ttml("<broken"), [])
@@ -79,6 +83,9 @@ class QRCParserTests(unittest.TestCase):
 [1000,900]Hello (1000,300)world(1300,600)
 "/></LyricInfo></QrcInfos>"""
         self.assertEqual(parse_qrc(qrc, "Song", "Artist"), [(1.0, "Hello world")])
+        lines, parts = parse_qrc_detailed(qrc, "Song", "Artist")
+        self.assertEqual(lines, [(1.0, "Hello world")])
+        self.assertEqual(parts[0], [(2.0, 0.3, "Hello "), (2.3, 0.6, "world")])
 
 
 if __name__ == "__main__":
