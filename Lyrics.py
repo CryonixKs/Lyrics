@@ -52,6 +52,8 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from providers.manager import LyricsProviderManager
@@ -650,6 +652,15 @@ class NativeCanvasWindow(QWidget):
 
 
 # ─────────────────────────────────── Interfaz ───────────────────────────────────
+class WebUIBridge(QObject):
+    """Puente entre los eventos de la interfaz web y el controlador nativo."""
+    action = Signal(str, float)
+
+    @Slot(str, float)
+    def sendAction(self, name, value=0.0):
+        self.action.emit(str(name), float(value))
+
+
 class LyricsWindow(QWidget):
     def __init__(self, reader):
         super().__init__()
@@ -787,6 +798,7 @@ class LyricsWindow(QWidget):
         if sys.platform == "win32":
             threading.Thread(target=self._ping_worker, daemon=True, name="LyricsNetworkPing").start()
         self.make_tray()
+        self._setup_web_ui()
         if sys.platform == "win32":
             threading.Thread(target=listen_hotkeys, daemon=True, args=(
                 self.signals.action.emit, self.signals.notice.emit)).start()
@@ -799,6 +811,80 @@ class LyricsWindow(QWidget):
         self.timer.timeout.connect(self.animation_tick)
         self.settings_target = 0.0
         self.timer.start()
+
+    def _setup_web_ui(self):
+        """Monta la interfaz HTML dentro de la ventana nativa de Lyrics."""
+        self.web_view = QWebEngineView(self)
+        self.web_view.setObjectName("lyricsWebView")
+        self.web_view.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.web_view.setStyleSheet("background: transparent; border: 0")
+        self.web_view.page().setBackgroundColor(Qt.transparent)
+        self.web_bridge = WebUIBridge(self)
+        self.web_bridge.action.connect(self._on_web_action)
+        self.web_channel = QWebChannel(self.web_view.page())
+        self.web_channel.registerObject("lyricsHost", self.web_bridge)
+        self.web_view.page().setWebChannel(self.web_channel)
+        self._web_loaded = False
+        self.web_view.loadFinished.connect(self._on_web_loaded)
+        self.web_view.load(QUrl.fromLocalFile(resource_path(os.path.join("web_ui", "index.html"))))
+        self.web_view.setGeometry(self.rect())
+        self.web_view.show()
+
+    def _on_web_loaded(self, ok):
+        self._web_loaded = bool(ok)
+        if ok:
+            self.sync_web_ui()
+
+    def _on_web_action(self, action, value=0.0):
+        actions = {
+            "play": "play", "previous": "prev", "next": "next",
+            "mini": "mini", "pin": "pin", "blur": "blur", "settings": "settings",
+        }
+        if action == "seek":
+            self.notify("La búsqueda de posición aún no está disponible")
+        elif action == "expand":
+            self.set_mini(False)
+        elif action == "settings-close":
+            self.settings_target = 0.0
+        elif action in actions:
+            self.do(actions[action])
+
+    def sync_web_ui(self):
+        """Sincroniza la página con el estado real del reproductor."""
+        if not getattr(self, "_web_loaded", False):
+            return
+        track = self.track
+        if track:
+            import base64
+            artwork = ("data:image/png;base64," + base64.b64encode(track.art).decode("ascii")
+                       if track.art else "")
+            lyrics = [{"time": float(stamp), "text": str(line)} for stamp, line in self.lines]
+            payload = {
+                "title": track.title, "artist": track.artist,
+                "duration": float(track.duration or 0), "playing": bool(track.playing),
+                "artworkUrl": artwork, "lyrics": lyrics,
+            }
+            position = float(track.now())
+        else:
+            payload = {"title": "Sin reproducción", "artist": "Abre Spotify y reproduce algo",
+                       "duration": 0, "playing": False, "artworkUrl": "", "lyrics": []}
+            position = 0.0
+        active = 0
+        if self.lines and self.synced and track:
+            active = max((i for i, (stamp, _) in enumerate(self.lines)
+                          if stamp <= position + self.offset), default=0)
+        encoded = json.dumps(payload, ensure_ascii=False)
+        script = (
+            "if(window.LyricsUI){const d=" + encoded + ";"
+            "window.LyricsUI.updateTrack(d);"
+            "window.LyricsUI.updateLyrics(d.lyrics," + str(active) + ");"
+            "window.LyricsUI.updateProgress({position:" + str(position) +
+            ",duration:" + str(payload["duration"]) + "});"
+            "window.LyricsUI.setMiniMode(" + ("true" if self.mini else "false") + ");"
+            "window.LyricsUI.setPinned(" + ("true" if self.pinned else "false") + ");"
+            "window.LyricsUI.setBlurred(" + ("true" if self.blur else "false") + ");}"
+        )
+        self.web_view.page().runJavaScript(script)
 
     def choose_canvas_video(self):
         """Permite elegir un vídeo propio y recuerda su ruta para próximos inicios."""
@@ -881,6 +967,7 @@ class LyricsWindow(QWidget):
             self.display_fps = instant if not self.display_fps else self.display_fps * 0.82 + instant * 0.18
         if self.isVisible():
             self.update()
+            self.sync_web_ui()
 
     def _ping_worker(self):
         """Mide RTT aproximado a Cloudflare; no representa la intensidad de la señal Wi-Fi."""
@@ -1230,6 +1317,7 @@ class LyricsWindow(QWidget):
             self.track, self.lines, self.cover, self.backdrop = None, [], None, None
             self.art_data = None
             self.message = "Abre Spotify y pon una canción"
+            self.sync_web_ui()
             return
         changed = self.track is None or self.track.key != track.key
         # Evita pequeños saltos por el retraso de cada lectura
@@ -1253,6 +1341,7 @@ class LyricsWindow(QWidget):
                 self.on_lyrics(track.key, *self.cache[track.key])
             else:
                 threading.Thread(target=self.load_lyrics, args=(track,), daemon=True).start()
+        self.sync_web_ui()
 
     def load_lyrics(self, track):
         try:
@@ -1270,6 +1359,7 @@ class LyricsWindow(QWidget):
             self.translated_lines = []
             if self.translation_enabled and lines:
                 self.translate_lines_async(self.track, list(lines))
+            self.sync_web_ui()
 
     def set_art(self, data):
         self.art_data = data
@@ -2332,6 +2422,8 @@ class LyricsWindow(QWidget):
         super().resizeEvent(event)
         if hasattr(self, "native_canvas"):
             self.native_canvas.sync_geometry()
+        if hasattr(self, "web_view"):
+            self.web_view.setGeometry(self.rect())
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2348,6 +2440,8 @@ class LyricsWindow(QWidget):
         self.settings["window_geometry"] = [self.x(), self.y(), self.width(), self.height()]
         self.save_settings()
         self.tray.hide()
+        if hasattr(self, "web_view"):
+            self.web_view.stop()
         self.canvas_player.stop()
         self.native_canvas.player.stop()
         self.native_canvas.close()
