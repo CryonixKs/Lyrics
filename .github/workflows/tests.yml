@@ -20,8 +20,10 @@ jobs:
         with:
           python-version: "3.13"
       - name: Compile Python sources
-        run: python -m compileall -q Lyrics.py LyricsUpdater.py lyrics_features.py providers test_lyrics.py test_providers.py
+        run: python -m compileall -q Lyrics.py LyricsUpdater.py lyrics_features.py providers test_lyrics.py test_providers.py tests
       - name: Run provider test suite
         run: python test_providers.py
+      - name: Run multi-provider and translation tests
+        run: python -m unittest discover -s tests -v
       - name: Run feature test suite
         run: python test_lyrics.py
