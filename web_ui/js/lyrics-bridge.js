@@ -138,6 +138,17 @@
     }
   });
 
+  // En escritorio, Qt WebChannel envía las acciones al controlador Python.
+  if (typeof QWebChannel !== "undefined" && window.qt?.webChannelTransport) {
+    new QWebChannel(window.qt.webChannelTransport, channel => {
+      window.lyricsHost = channel.objects.lyricsHost;
+      window.addEventListener("lyrics-ui-action", event => {
+        const detail = event.detail || {};
+        window.lyricsHost?.sendAction(detail.action || "", Number(detail.position) || 0);
+      });
+    });
+  }
+
   const actions = [
     ["playBtn", "play"], ["miniPlayBtn", "play"],
     ["previousBtn", "previous"], ["miniPreviousBtn", "previous"],
