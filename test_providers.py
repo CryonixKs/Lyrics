@@ -145,8 +145,30 @@ class ManagerTests(unittest.TestCase):
         manager.set_priority(["Second", "First"])
         self.assertEqual(
             manager.available_providers(),
-            ["Second", "First"],
+            ["Auto", "Second", "First"],
         )
+
+    def test_manual_selection_keeps_automatic_fallback(self):
+        first = SimpleNamespace(name="First", fetch=lambda _: LyricsResult(found=False))
+        second = SimpleNamespace(name="Second", fetch=lambda _: LyricsResult(
+            lines=[(0.0, "Fallback")], found=True
+        ))
+        manager = LyricsProviderManager([first, second])
+        manager.select("First")
+        result = manager.fetch_result(track())
+        self.assertEqual(result.provider, "Second")
+        self.assertEqual(manager.last_attempts, ["First", "Second"])
+
+    def test_successful_results_are_cached(self):
+        calls = {"count": 0}
+        def fetch(_):
+            calls["count"] += 1
+            return LyricsResult(lines=[(0.0, "Cached")], found=True)
+        provider = SimpleNamespace(name="Cache", fetch=fetch)
+        manager = LyricsProviderManager([provider])
+        manager.fetch_result(track())
+        manager.fetch_result(track())
+        self.assertEqual(calls["count"], 1)
 
 
 if __name__ == "__main__":
