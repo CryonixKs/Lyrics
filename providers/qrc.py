@@ -49,6 +49,9 @@ def parse_qrc_detailed(source, title="", artist=""):
             continue
         if artist and normalized == re.sub(r"[^a-z0-9]", "", artist.lower()):
             continue
+        if parts:
+            start, duration, final_word = parts[-1]
+            parts[-1] = (start, duration, final_word.rstrip())
         rows.append((line_start / 1000, line))
         all_parts.append(parts)
 
