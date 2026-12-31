@@ -15,7 +15,11 @@ def parse_qrc_detailed(source, title="", artist=""):
             "",
         )
     except ET.ParseError:
-        pass
+        # Some QRC feeds wrap line breaks inside an XML attribute, which is
+        # not valid XML. Recover the attribute payload rather than losing it.
+        match = re.search(r'LyricContent="(.*?)"', source, re.DOTALL)
+        if match:
+            source = match.group(1)
     source = html.unescape(source)
     rows, all_parts = [], []
     for raw in source.splitlines():
