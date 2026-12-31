@@ -264,8 +264,15 @@ def parse_lrc(text):
 
 
 def fetch_lyrics(track):
-    """Obtiene letras mediante el sistema multiproveedor."""
-    return LYRICS_PROVIDERS.fetch(track)
+    """Obtiene letras y conserva el nombre del proveedor en el estado visible."""
+    result = LYRICS_PROVIDERS.fetch_result(track)
+    lines, synced, message = result.legacy_tuple()
+    if result.found and result.provider:
+        source = "Fuente: " + result.provider
+        message = (message + " · " + source) if message else source
+    if result.attribution:
+        message = (message + " · " + result.attribution) if message else result.attribution
+    return lines, synced, message
 
 
 
@@ -571,6 +578,7 @@ class Signals(QObject):
     notice = Signal(str)
     track = Signal(object)
     lyrics = Signal(object, object, bool, str)
+    translation = Signal(object, object, str)
     error = Signal(str)
     update_check = Signal(object)
     update_download = Signal(object)
@@ -656,6 +664,8 @@ class LyricsWindow(QWidget):
 
         self.track = None
         self.lines, self.synced, self.message = [], False, "Abre Spotify y pon una canción"
+        self.translation_enabled = False
+        self.translated_lines = []
         self.cover, self.backdrop = None, None
         self.art_data = None
         self.accent = QColor("#b98cff")
@@ -767,6 +777,7 @@ class LyricsWindow(QWidget):
                 self.audio_capture.start()
         self.signals.track.connect(self.on_track)
         self.signals.lyrics.connect(self.on_lyrics)
+        self.signals.translation.connect(self.on_translation)
         self.signals.error.connect(self.on_error)
         self.signals.action.connect(self.do)
         self.signals.notice.connect(self.notify)
@@ -1144,9 +1155,72 @@ class LyricsWindow(QWidget):
                              ("Fondo transparente", "blur"), ("Modo competitivo · Ctrl+Alt+C", "competitive"),
                              ("Mostrar / ocultar", "hide"), ("Salir", "quit")):
             menu.addAction(text).triggered.connect(lambda _=False, a=action: self.do(a))
+
+        # Selector compacto de proveedor. Auto prueba todos los proveedores
+        # registrados; la selección manual se intenta primero y conserva fallback.
+        provider_menu = menu.addMenu("Proveedor de letras")
+        self.provider_actions = []
+        for provider_name in LYRICS_PROVIDERS.available_providers():
+            action = provider_menu.addAction(provider_name)
+            action.setCheckable(True)
+            action.setChecked(provider_name == LYRICS_PROVIDERS.selected_provider)
+            action.triggered.connect(
+                lambda checked=False, name=provider_name: self.select_provider(name)
+            )
+            self.provider_actions.append((provider_name, action))
+        menu.addSeparator()
+        self.translation_action = menu.addAction("Traducir letras al español")
+        self.translation_action.setCheckable(True)
+        self.translation_action.setChecked(self.translation_enabled)
+        self.translation_action.triggered.connect(self.toggle_translation)
         self.tray.setContextMenu(menu)
         self.tray.setToolTip("Letras Spotify")
         self.tray.show()
+
+    def select_provider(self, name):
+        try:
+            LYRICS_PROVIDERS.select(name)
+            for provider_name, action in self.provider_actions:
+                action.setChecked(provider_name == name)
+            if self.track:
+                self.message = "Buscando letra con " + name + "…"
+                threading.Thread(target=self.load_lyrics, args=(self.track,), daemon=True).start()
+        except ValueError as exc:
+            self.message = str(exc)
+
+    def toggle_translation(self, enabled):
+        self.translation_enabled = bool(enabled)
+        self.translated_lines = []
+        self.layout_key = None
+        if self.translation_enabled and self.track and self.lines:
+            self.translate_lines_async(self.track, list(self.lines))
+            self.notify("Traduciendo letras al español…")
+        else:
+            self.notify("Traducción desactivada" if not self.translation_enabled else "Esperando letra…")
+        self.update()
+
+    def translate_lines_async(self, track, lines):
+        def worker():
+            try:
+                from providers.translator import MyMemoryTranslator
+                translated = MyMemoryTranslator().translate_lines(
+                    lines, target_language="es", source_language="en"
+                )
+                self.signals.translation.emit(track.key, translated, "")
+            except Exception as exc:
+                self.signals.translation.emit(track.key, [], str(exc))
+        threading.Thread(target=worker, daemon=True, name="LyricsTranslation").start()
+
+    def on_translation(self, key, translated, error):
+        if not self.track or self.track.key != key or not self.translation_enabled:
+            return
+        self.translated_lines = list(translated or [])
+        self.layout_key = None
+        if error:
+            self.notify("No se pudo traducir: " + str(error)[:90])
+        else:
+            self.notify("Traducción al español lista")
+        self.update()
 
     def on_error(self, text):
         self.message = text
@@ -1167,6 +1241,8 @@ class LyricsWindow(QWidget):
             self.set_art(track.art)
         if changed:
             self.lines, self.synced, self.scroll, self.manual = [], False, 0.0, 0.0
+            self.translated_lines = []
+            self.layout_key = None
             self.message = "Buscando la letra…"
             if isinstance(self.reader, DemoReader):
                 demo = ["Luces que despiertan la ciudad", "El viento canta bajito",
@@ -1191,6 +1267,9 @@ class LyricsWindow(QWidget):
             self.lines, self.synced, self.message = lines, synced, message
             self.track_transition_started = time.monotonic()
             self.layout_key = None
+            self.translated_lines = []
+            if self.translation_enabled and lines:
+                self.translate_lines_async(self.track, list(lines))
 
     def set_art(self, data):
         self.art_data = data
@@ -2019,14 +2098,27 @@ class LyricsWindow(QWidget):
         p.drawText(QRectF(w - 42, 10, 28, 28), Qt.AlignCenter, "✕")
 
     def line_layout(self, font, width):
-        key = (id(self.lines), font.pixelSize(), int(width))
+        key = (id(self.lines), id(self.translated_lines), self.translation_enabled,
+               font.pixelSize(), int(width))
         if key != self.layout_key:
             metrics, y, out = QFontMetrics(font), 0, []
-            for _, text in self.lines:
-                height = metrics.boundingRect(0, 0, int(width), 10000,
-                                              Qt.TextWordWrap, text or " ").height()
-                out.append((y, height))
-                y += height + font.pixelSize() * 0.75
+            small_font = self.font_px(max(11, int(font.pixelSize() * 0.43)), QFont.Medium)
+            small_metrics = QFontMetrics(small_font)
+            for index, (_, text) in enumerate(self.lines):
+                original_height = metrics.boundingRect(
+                    0, 0, int(width), 10000, Qt.TextWordWrap, text or " "
+                ).height()
+                translated = (
+                    self.translated_lines[index][1]
+                    if self.translation_enabled and index < len(self.translated_lines)
+                    else ""
+                )
+                translated_height = small_metrics.boundingRect(
+                    0, 0, int(width), 10000, Qt.TextWordWrap, translated
+                ).height() if translated else 0
+                total_height = original_height + (6 + translated_height if translated else 0)
+                out.append((y, total_height, original_height, translated_height))
+                y += total_height + font.pixelSize() * 0.75
             self.layout_key, self.layout_cache = key, out
         return self.layout_cache
 
@@ -2040,7 +2132,7 @@ class LyricsWindow(QWidget):
             for i, (start, _) in enumerate(self.lines):
                 if start <= pos:
                     active = i
-            y, height = layout[max(active, 0)]
+            y, height, _, _ = layout[max(active, 0)]
             target = y + height / 2
             anchor = top + (bottom - top) * 0.38
         else:
@@ -2060,7 +2152,7 @@ class LyricsWindow(QWidget):
         q = QPainter(layer)
         q.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
         q.setFont(font)
-        for i, ((y, height), (_, text)) in enumerate(zip(layout, self.lines)):
+        for i, ((y, height, original_height, translated_height), (_, text)) in enumerate(zip(layout, self.lines)):
             sy = anchor - top + y - self.scroll
             if sy > bottom - top or sy + height < 0:
                 continue
@@ -2077,7 +2169,7 @@ class LyricsWindow(QWidget):
             q.setOpacity(transition)
             q.translate(margin, sy + height / 2 + (1.0-transition) * 9)
             q.scale(scale, scale)
-            box = QRectF(0, -height / 2, width, height)
+            box = QRectF(0, -height / 2, width, original_height)
             if i == active:  # resplandor del color de la portada
                 glow = QColor(self.accent)
                 glow.setAlpha(28)
@@ -2086,6 +2178,19 @@ class LyricsWindow(QWidget):
                     q.drawText(box.translated(dx, dy), Qt.TextWordWrap, text)
             q.setPen(QColor(255, 255, 255, alpha))
             q.drawText(box, Qt.TextWordWrap, text)
+            translated = (
+                self.translated_lines[i][1]
+                if self.translation_enabled and i < len(self.translated_lines)
+                else ""
+            )
+            if translated and translated_height:
+                q.setFont(self.font_px(max(11, int(font.pixelSize() * 0.43)), QFont.Medium))
+                q.setPen(QColor(196, 174, 244, min(230, alpha + 20)))
+                translation_box = QRectF(
+                    0, -height / 2 + original_height + 5,
+                    width, translated_height,
+                )
+                q.drawText(translation_box, Qt.TextWordWrap, translated)
             q.restore()
         fade = QLinearGradient(0, 0, 0, bottom - top)
         for stop, alpha in ((0, 0), (0.12, 255), (0.84, 255), (1, 0)):
