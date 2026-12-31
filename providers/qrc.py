@@ -1,0 +1,46 @@
+"""QQ QRC parser retaining word-level timing."""
+import html
+import re
+import xml.etree.ElementTree as ET
+
+
+def parse_qrc_detailed(source, title="", artist=""):
+    if not source or len(source) > 2_000_000:
+        return [], []
+    try:
+        root = ET.fromstring(source)
+        source = next(
+            (node.attrib.get("LyricContent", "") for node in root.iter()
+             if node.tag.rsplit("}", 1)[-1] == "Lyric_1"),
+            "",
+        )
+    except ET.ParseError:
+        pass
+    source = html.unescape(source)
+    rows, all_parts = [], []
+    for raw in source.splitlines():
+        match = re.match(r"^\[(\d+),(\d+)\](.*)$", raw.strip())
+        if not match:
+            continue
+        line_start, rest = int(match.group(1)), match.group(3)
+        tokens = list(re.finditer(r"\((\d+),(\d+)\)", rest))
+        words, parts = [], []
+        for index, token in enumerate(tokens):
+            end = tokens[index + 1].start() if index + 1 < len(tokens) else len(rest)
+            word = rest[token.end():end]
+            if word:
+                offset, duration = int(token.group(1)), int(token.group(2))
+                parts.append(((line_start + offset) / 1000, duration / 1000, word))
+                words.append(word)
+        if not words and rest.strip():
+            words.append(rest.strip())
+        line = "".join(words).strip()
+        normalized = re.sub(r"[^a-z0-9]", "", line.lower())
+        if not line or (title and normalized == re.sub(r"[^a-z0-9]", "", title.lower())):
+            continue
+        if artist and normalized == re.sub(r"[^a-z0-9]", "", artist.lower()):
+            continue
+        rows.append((line_start / 1000, line))
+        all_parts.append(parts)
+    order = sorted(range(len(rows)), key=lambda i: rows[i][0])
+    return [rows[i] for i in order], [all_parts[i] for i in order]
