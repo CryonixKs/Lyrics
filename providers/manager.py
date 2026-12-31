@@ -3,6 +3,7 @@ from collections import OrderedDict
 import time
 
 from .bini import BiniLyricsProvider
+from .lyricsplus import LyricsPlusProvider
 from .lrclib import LRCLibProvider
 from .remote import (
     BetterLyricsKugouProvider, BetterLyricsPortatoProvider, BetterLyricsProvider,
@@ -14,6 +15,7 @@ class LyricsProviderManager:
 
     def __init__(self, providers=None, selected_provider="Auto", cache_ttl=600, cache_size=128):
         self.providers = list(providers) if providers is not None else [
+            LyricsPlusProvider(),
             BetterLyricsProvider(),
             BiniLyricsProvider(),
             BetterLyricsKugouProvider(),
