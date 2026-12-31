@@ -50,7 +50,7 @@ def parse_ttml(source):
                 pieces.append(node.text)
             if node.tail:
                 pieces.append(node.tail)
-        text = re.sub(r"\\s+", " ", "".join(pieces)).strip()
+        text = re.sub(r"\s+", " ", "".join(pieces)).strip()
         if text:
             rows.append((begin, text))
     return sorted(rows)
