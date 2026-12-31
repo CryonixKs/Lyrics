@@ -1144,9 +1144,33 @@ class LyricsWindow(QWidget):
                              ("Fondo transparente", "blur"), ("Modo competitivo · Ctrl+Alt+C", "competitive"),
                              ("Mostrar / ocultar", "hide"), ("Salir", "quit")):
             menu.addAction(text).triggered.connect(lambda _=False, a=action: self.do(a))
+
+        # Selector compacto de proveedor. Auto prueba todos los proveedores
+        # registrados; la selección manual se intenta primero y conserva fallback.
+        provider_menu = menu.addMenu("Proveedor de letras")
+        self.provider_actions = []
+        for provider_name in LYRICS_PROVIDERS.available_providers():
+            action = provider_menu.addAction(provider_name)
+            action.setCheckable(True)
+            action.setChecked(provider_name == LYRICS_PROVIDERS.selected_provider)
+            action.triggered.connect(
+                lambda checked=False, name=provider_name: self.select_provider(name)
+            )
+            self.provider_actions.append((provider_name, action))
         self.tray.setContextMenu(menu)
         self.tray.setToolTip("Letras Spotify")
         self.tray.show()
+
+    def select_provider(self, name):
+        try:
+            LYRICS_PROVIDERS.select(name)
+            for provider_name, action in self.provider_actions:
+                action.setChecked(provider_name == name)
+            if self.track:
+                self.message = "Buscando letra con " + name + "…"
+                threading.Thread(target=self.load_lyrics, args=(self.track,), daemon=True).start()
+        except ValueError as exc:
+            self.message = str(exc)
 
     def on_error(self, text):
         self.message = text
