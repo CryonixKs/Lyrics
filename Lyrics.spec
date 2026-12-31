@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('Lyricsicon.ico', '.')]
+datas = [('Lyricsicon.ico', '.'), ('web_ui', 'web_ui')]
 binaries = []
 hiddenimports = ['PySide6.QtMultimediaWidgets']
 tmp_ret = collect_all('PySide6')
