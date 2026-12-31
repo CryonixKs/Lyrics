@@ -69,7 +69,7 @@ class LyricsPlusTests(unittest.TestCase):
         self.assertTrue(result.found)
         self.assertEqual(result.lines, [(1.0, "Found")])
         self.assertEqual(session.get.call_count, 2)
-        self.assertEqual(session.get.call_args_list[0].args[0],
+        self.assertEqual(session.get.call_args_list[1].args[0],
                          "https://mirror-two.test/v2/lyrics/get")
 
     def test_invalid_track_metadata_does_not_call_network(self):
