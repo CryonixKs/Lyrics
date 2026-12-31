@@ -264,8 +264,13 @@ def parse_lrc(text):
 
 
 def fetch_lyrics(track):
-    """Obtiene letras mediante el sistema multiproveedor."""
-    return LYRICS_PROVIDERS.fetch(track)
+    """Obtiene letras y conserva el nombre del proveedor en el estado visible."""
+    result = LYRICS_PROVIDERS.fetch_result(track)
+    lines, synced, message = result.legacy_tuple()
+    if result.found and result.provider:
+        source = "Fuente: " + result.provider
+        message = (message + " · " + source) if message else source
+    return lines, synced, message
 
 
 
