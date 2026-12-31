@@ -52,6 +52,8 @@ from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal, QUrl
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QRadialGradient, QRegion)
 from PySide6.QtWidgets import QApplication, QFileDialog, QMenu, QMessageBox, QSystemTrayIcon, QWidget
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QVideoSink
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from providers.manager import LyricsProviderManager
@@ -264,8 +266,15 @@ def parse_lrc(text):
 
 
 def fetch_lyrics(track):
-    """Obtiene letras mediante el sistema multiproveedor."""
-    return LYRICS_PROVIDERS.fetch(track)
+    """Obtiene letras y conserva el nombre del proveedor en el estado visible."""
+    result = LYRICS_PROVIDERS.fetch_result(track)
+    lines, synced, message = result.legacy_tuple()
+    if result.found and result.provider:
+        source = "Fuente: " + result.provider
+        message = (message + " · " + source) if message else source
+    if result.attribution:
+        message = (message + " · " + result.attribution) if message else result.attribution
+    return lines, synced, message
 
 
 
@@ -571,6 +580,7 @@ class Signals(QObject):
     notice = Signal(str)
     track = Signal(object)
     lyrics = Signal(object, object, bool, str)
+    translation = Signal(object, object, str)
     error = Signal(str)
     update_check = Signal(object)
     update_download = Signal(object)
@@ -642,6 +652,20 @@ class NativeCanvasWindow(QWidget):
 
 
 # ─────────────────────────────────── Interfaz ───────────────────────────────────
+class WebUIBridge(QObject):
+    """Puente entre los eventos de la interfaz web y el controlador nativo."""
+    action = Signal(str, float)
+    moveRequested = Signal()
+
+    @Slot(str, float)
+    def sendAction(self, name, value=0.0):
+        self.action.emit(str(name), float(value))
+
+    @Slot()
+    def beginMove(self):
+        self.moveRequested.emit()
+
+
 class LyricsWindow(QWidget):
     def __init__(self, reader):
         super().__init__()
@@ -656,6 +680,8 @@ class LyricsWindow(QWidget):
 
         self.track = None
         self.lines, self.synced, self.message = [], False, "Abre Spotify y pon una canción"
+        self.translation_enabled = False
+        self.translated_lines = []
         self.cover, self.backdrop = None, None
         self.art_data = None
         self.accent = QColor("#b98cff")
@@ -767,6 +793,7 @@ class LyricsWindow(QWidget):
                 self.audio_capture.start()
         self.signals.track.connect(self.on_track)
         self.signals.lyrics.connect(self.on_lyrics)
+        self.signals.translation.connect(self.on_translation)
         self.signals.error.connect(self.on_error)
         self.signals.action.connect(self.do)
         self.signals.notice.connect(self.notify)
@@ -776,6 +803,7 @@ class LyricsWindow(QWidget):
         if sys.platform == "win32":
             threading.Thread(target=self._ping_worker, daemon=True, name="LyricsNetworkPing").start()
         self.make_tray()
+        self._setup_web_ui()
         if sys.platform == "win32":
             threading.Thread(target=listen_hotkeys, daemon=True, args=(
                 self.signals.action.emit, self.signals.notice.emit)).start()
@@ -788,6 +816,105 @@ class LyricsWindow(QWidget):
         self.timer.timeout.connect(self.animation_tick)
         self.settings_target = 0.0
         self.timer.start()
+
+    def _setup_web_ui(self):
+        """Monta la interfaz HTML dentro de la ventana nativa de Lyrics."""
+        self.web_view = QWebEngineView(self)
+        self.web_view.setObjectName("lyricsWebView")
+        self.web_view.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.web_view.setStyleSheet("background: transparent; border: 0")
+        self.web_view.page().setBackgroundColor(Qt.transparent)
+        self.web_bridge = WebUIBridge(self)
+        self.web_bridge.action.connect(self._on_web_action)
+        self.web_bridge.moveRequested.connect(self._start_web_move)
+        self.web_channel = QWebChannel(self.web_view.page())
+        self.web_channel.registerObject("lyricsHost", self.web_bridge)
+        self.web_view.page().setWebChannel(self.web_channel)
+        self._web_loaded = False
+        self.web_view.loadFinished.connect(self._on_web_loaded)
+        self.web_view.load(QUrl.fromLocalFile(resource_path(os.path.join("web_ui", "index.html"))))
+        self.web_view.setGeometry(self.rect())
+        self.web_view.show()
+
+    def _start_web_move(self):
+        handle = self.windowHandle()
+        if handle is not None and hasattr(handle, "startSystemMove"):
+            handle.startSystemMove()
+
+    def _on_web_loaded(self, ok):
+        self._web_loaded = bool(ok)
+        if ok:
+            self.sync_web_ui()
+
+    def _on_web_action(self, action, value=0.0):
+        actions = {
+            "play": "play", "previous": "prev", "next": "next",
+            "mini": "mini", "pin": "pin", "blur": "blur", "transparency": "blur", "settings": "settings",
+        }
+        if action == "seek":
+            self.notify("La búsqueda de posición aún no está disponible")
+        elif action == "expand":
+            self.set_mini(False)
+        elif action == "settings-close":
+            self.settings_target = 0.0
+        elif action in actions:
+            self.do(actions[action])
+
+    def sync_web_ui(self):
+        """Sincroniza la página con el estado real sin saturar Chromium."""
+        if not getattr(self, "_web_loaded", False):
+            return
+        now = time.monotonic()
+        if now - getattr(self, "_web_last_sync", 0.0) < 0.12:
+            return
+        self._web_last_sync = now
+        track = self.track
+        if track:
+            track_signature = (track.key, bool(track.playing), hash(track.art) if track.art else None)
+            duration = float(track.duration or 0)
+            position = float(track.now())
+        else:
+            track_signature = None
+            duration = position = 0.0
+
+        scripts = []
+        if track_signature != getattr(self, "_web_last_track_signature", object()):
+            if track:
+                import base64
+                artwork = ("data:image/png;base64," + base64.b64encode(track.art).decode("ascii")
+                           if track.art else "")
+                payload = {"title": track.title, "artist": track.artist,
+                           "duration": duration, "playing": bool(track.playing),
+                           "artworkUrl": artwork, "lyrics": []}
+            else:
+                payload = {"title": "Sin reproducción", "artist": "Abre Spotify y reproduce algo",
+                           "duration": 0, "playing": False, "artworkUrl": "", "lyrics": []}
+            scripts.append("window.LyricsUI.updateTrack(" + json.dumps(payload, ensure_ascii=False) + ");")
+            self._web_last_track_signature = track_signature
+
+        lyrics_signature = tuple(self.lines)
+        active = 0
+        if self.lines and self.synced and track:
+            active = max((i for i, (stamp, _) in enumerate(self.lines)
+                          if stamp <= position + self.offset), default=0)
+        lyric_state = (lyrics_signature, active)
+        if lyric_state != getattr(self, "_web_last_lyric_state", None):
+            lines = [{"time": float(stamp), "text": str(line)} for stamp, line in self.lines]
+            scripts.append("window.LyricsUI.updateLyrics(" +
+                           json.dumps(lines, ensure_ascii=False) + "," + str(active) + ");")
+            self._web_last_lyric_state = lyric_state
+
+        scripts.append("window.LyricsUI.updateProgress({position:" + str(position) +
+                       ",duration:" + str(duration) + "});")
+        visual_state = (self.mini, self.pinned, self.blur)
+        if visual_state != getattr(self, "_web_last_visual_state", None):
+            scripts.append("window.LyricsUI.setMiniMode(" + ("true" if self.mini else "false") + ");")
+            scripts.append("window.LyricsUI.setPinned(" + ("true" if self.pinned else "false") + ");")
+            scripts.append("window.LyricsUI.setBlurred(" + ("true" if self.blur else "false") + ");")
+            scripts.append("window.LyricsUI.setTransparent(" + ("true" if self.blur else "false") + ");")
+            self._web_last_visual_state = visual_state
+        if scripts:
+            self.web_view.page().runJavaScript("if(window.LyricsUI){" + "".join(scripts) + "}")
 
     def choose_canvas_video(self):
         """Permite elegir un vídeo propio y recuerda su ruta para próximos inicios."""
@@ -870,6 +997,7 @@ class LyricsWindow(QWidget):
             self.display_fps = instant if not self.display_fps else self.display_fps * 0.82 + instant * 0.18
         if self.isVisible():
             self.update()
+            self.sync_web_ui()
 
     def _ping_worker(self):
         """Mide RTT aproximado a Cloudflare; no representa la intensidad de la señal Wi-Fi."""
@@ -1144,9 +1272,72 @@ class LyricsWindow(QWidget):
                              ("Fondo transparente", "blur"), ("Modo competitivo · Ctrl+Alt+C", "competitive"),
                              ("Mostrar / ocultar", "hide"), ("Salir", "quit")):
             menu.addAction(text).triggered.connect(lambda _=False, a=action: self.do(a))
+
+        # Selector compacto de proveedor. Auto prueba todos los proveedores
+        # registrados; la selección manual se intenta primero y conserva fallback.
+        provider_menu = menu.addMenu("Proveedor de letras")
+        self.provider_actions = []
+        for provider_name in LYRICS_PROVIDERS.available_providers():
+            action = provider_menu.addAction(provider_name)
+            action.setCheckable(True)
+            action.setChecked(provider_name == LYRICS_PROVIDERS.selected_provider)
+            action.triggered.connect(
+                lambda checked=False, name=provider_name: self.select_provider(name)
+            )
+            self.provider_actions.append((provider_name, action))
+        menu.addSeparator()
+        self.translation_action = menu.addAction("Traducir letras al español")
+        self.translation_action.setCheckable(True)
+        self.translation_action.setChecked(self.translation_enabled)
+        self.translation_action.triggered.connect(self.toggle_translation)
         self.tray.setContextMenu(menu)
         self.tray.setToolTip("Letras Spotify")
         self.tray.show()
+
+    def select_provider(self, name):
+        try:
+            LYRICS_PROVIDERS.select(name)
+            for provider_name, action in self.provider_actions:
+                action.setChecked(provider_name == name)
+            if self.track:
+                self.message = "Buscando letra con " + name + "…"
+                threading.Thread(target=self.load_lyrics, args=(self.track,), daemon=True).start()
+        except ValueError as exc:
+            self.message = str(exc)
+
+    def toggle_translation(self, enabled):
+        self.translation_enabled = bool(enabled)
+        self.translated_lines = []
+        self.layout_key = None
+        if self.translation_enabled and self.track and self.lines:
+            self.translate_lines_async(self.track, list(self.lines))
+            self.notify("Traduciendo letras al español…")
+        else:
+            self.notify("Traducción desactivada" if not self.translation_enabled else "Esperando letra…")
+        self.update()
+
+    def translate_lines_async(self, track, lines):
+        def worker():
+            try:
+                from providers.translator import MyMemoryTranslator
+                translated = MyMemoryTranslator().translate_lines(
+                    lines, target_language="es", source_language="en"
+                )
+                self.signals.translation.emit(track.key, translated, "")
+            except Exception as exc:
+                self.signals.translation.emit(track.key, [], str(exc))
+        threading.Thread(target=worker, daemon=True, name="LyricsTranslation").start()
+
+    def on_translation(self, key, translated, error):
+        if not self.track or self.track.key != key or not self.translation_enabled:
+            return
+        self.translated_lines = list(translated or [])
+        self.layout_key = None
+        if error:
+            self.notify("No se pudo traducir: " + str(error)[:90])
+        else:
+            self.notify("Traducción al español lista")
+        self.update()
 
     def on_error(self, text):
         self.message = text
@@ -1156,6 +1347,7 @@ class LyricsWindow(QWidget):
             self.track, self.lines, self.cover, self.backdrop = None, [], None, None
             self.art_data = None
             self.message = "Abre Spotify y pon una canción"
+            self.sync_web_ui()
             return
         changed = self.track is None or self.track.key != track.key
         # Evita pequeños saltos por el retraso de cada lectura
@@ -1167,6 +1359,8 @@ class LyricsWindow(QWidget):
             self.set_art(track.art)
         if changed:
             self.lines, self.synced, self.scroll, self.manual = [], False, 0.0, 0.0
+            self.translated_lines = []
+            self.layout_key = None
             self.message = "Buscando la letra…"
             if isinstance(self.reader, DemoReader):
                 demo = ["Luces que despiertan la ciudad", "El viento canta bajito",
@@ -1177,6 +1371,7 @@ class LyricsWindow(QWidget):
                 self.on_lyrics(track.key, *self.cache[track.key])
             else:
                 threading.Thread(target=self.load_lyrics, args=(track,), daemon=True).start()
+        self.sync_web_ui()
 
     def load_lyrics(self, track):
         try:
@@ -1191,6 +1386,10 @@ class LyricsWindow(QWidget):
             self.lines, self.synced, self.message = lines, synced, message
             self.track_transition_started = time.monotonic()
             self.layout_key = None
+            self.translated_lines = []
+            if self.translation_enabled and lines:
+                self.translate_lines_async(self.track, list(lines))
+            self.sync_web_ui()
 
     def set_art(self, data):
         self.art_data = data
@@ -2019,14 +2218,27 @@ class LyricsWindow(QWidget):
         p.drawText(QRectF(w - 42, 10, 28, 28), Qt.AlignCenter, "✕")
 
     def line_layout(self, font, width):
-        key = (id(self.lines), font.pixelSize(), int(width))
+        key = (id(self.lines), id(self.translated_lines), self.translation_enabled,
+               font.pixelSize(), int(width))
         if key != self.layout_key:
             metrics, y, out = QFontMetrics(font), 0, []
-            for _, text in self.lines:
-                height = metrics.boundingRect(0, 0, int(width), 10000,
-                                              Qt.TextWordWrap, text or " ").height()
-                out.append((y, height))
-                y += height + font.pixelSize() * 0.75
+            small_font = self.font_px(max(11, int(font.pixelSize() * 0.43)), QFont.Medium)
+            small_metrics = QFontMetrics(small_font)
+            for index, (_, text) in enumerate(self.lines):
+                original_height = metrics.boundingRect(
+                    0, 0, int(width), 10000, Qt.TextWordWrap, text or " "
+                ).height()
+                translated = (
+                    self.translated_lines[index][1]
+                    if self.translation_enabled and index < len(self.translated_lines)
+                    else ""
+                )
+                translated_height = small_metrics.boundingRect(
+                    0, 0, int(width), 10000, Qt.TextWordWrap, translated
+                ).height() if translated else 0
+                total_height = original_height + (6 + translated_height if translated else 0)
+                out.append((y, total_height, original_height, translated_height))
+                y += total_height + font.pixelSize() * 0.75
             self.layout_key, self.layout_cache = key, out
         return self.layout_cache
 
@@ -2040,7 +2252,7 @@ class LyricsWindow(QWidget):
             for i, (start, _) in enumerate(self.lines):
                 if start <= pos:
                     active = i
-            y, height = layout[max(active, 0)]
+            y, height, _, _ = layout[max(active, 0)]
             target = y + height / 2
             anchor = top + (bottom - top) * 0.38
         else:
@@ -2060,7 +2272,7 @@ class LyricsWindow(QWidget):
         q = QPainter(layer)
         q.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
         q.setFont(font)
-        for i, ((y, height), (_, text)) in enumerate(zip(layout, self.lines)):
+        for i, ((y, height, original_height, translated_height), (_, text)) in enumerate(zip(layout, self.lines)):
             sy = anchor - top + y - self.scroll
             if sy > bottom - top or sy + height < 0:
                 continue
@@ -2077,7 +2289,7 @@ class LyricsWindow(QWidget):
             q.setOpacity(transition)
             q.translate(margin, sy + height / 2 + (1.0-transition) * 9)
             q.scale(scale, scale)
-            box = QRectF(0, -height / 2, width, height)
+            box = QRectF(0, -height / 2, width, original_height)
             if i == active:  # resplandor del color de la portada
                 glow = QColor(self.accent)
                 glow.setAlpha(28)
@@ -2086,6 +2298,19 @@ class LyricsWindow(QWidget):
                     q.drawText(box.translated(dx, dy), Qt.TextWordWrap, text)
             q.setPen(QColor(255, 255, 255, alpha))
             q.drawText(box, Qt.TextWordWrap, text)
+            translated = (
+                self.translated_lines[i][1]
+                if self.translation_enabled and i < len(self.translated_lines)
+                else ""
+            )
+            if translated and translated_height:
+                q.setFont(self.font_px(max(11, int(font.pixelSize() * 0.43)), QFont.Medium))
+                q.setPen(QColor(196, 174, 244, min(230, alpha + 20)))
+                translation_box = QRectF(
+                    0, -height / 2 + original_height + 5,
+                    width, translated_height,
+                )
+                q.drawText(translation_box, Qt.TextWordWrap, translated)
             q.restore()
         fade = QLinearGradient(0, 0, 0, bottom - top)
         for stop, alpha in ((0, 0), (0.12, 255), (0.84, 255), (1, 0)):
@@ -2227,6 +2452,8 @@ class LyricsWindow(QWidget):
         super().resizeEvent(event)
         if hasattr(self, "native_canvas"):
             self.native_canvas.sync_geometry()
+        if hasattr(self, "web_view"):
+            self.web_view.setGeometry(self.rect())
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -2243,6 +2470,8 @@ class LyricsWindow(QWidget):
         self.settings["window_geometry"] = [self.x(), self.y(), self.width(), self.height()]
         self.save_settings()
         self.tray.hide()
+        if hasattr(self, "web_view"):
+            self.web_view.stop()
         self.canvas_player.stop()
         self.native_canvas.player.stop()
         self.native_canvas.close()

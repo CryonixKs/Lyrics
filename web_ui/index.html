@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#111018">
   <title>Lyrics Rebirth · UI Preview</title>
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/ios-theme.css">
 </head>
 <body>
   <!-- 01 · CONTENEDOR PRINCIPAL: pensado como ventana flotante -->
@@ -194,10 +195,12 @@
           <p class="settings-footnote">Las descargas automáticas se habilitarán cuando publiquemos un Release.</p>
         </section>
       </div>
-      <footer class="settings-footer">Lyrics · Configuración integrada <span>Vista previa de interfaz</span></footer>
+      <footer class="settings-footer">Lyrics · Configuración integrada <span>Motor de escritorio conectado</span></footer>
     </section>
 
   </main>
+  <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/lyrics-bridge.js"></script>
 </body>
 </html>
