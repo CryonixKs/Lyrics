@@ -1,4 +1,5 @@
 """Fallback and manual-selection orchestration for lyrics providers."""
+from .bini import BiniLyricsProvider
 from .lrclib import LRCLibProvider
 from .remote import (
     BetterLyricsKugouProvider, BetterLyricsPortatoProvider, BetterLyricsProvider,
@@ -11,6 +12,7 @@ class LyricsProviderManager:
     def __init__(self, providers=None, selected_provider="Auto"):
         self.providers = list(providers) if providers is not None else [
             BetterLyricsProvider(),
+            BiniLyricsProvider(),
             BetterLyricsKugouProvider(),
             BetterLyricsPortatoProvider(),
             LRCLibProvider(),
