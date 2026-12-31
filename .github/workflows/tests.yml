@@ -2,7 +2,7 @@ name: Lyrics Feature Tests
 
 on:
   push:
-    branches: [feature/multi-provider-engine]
+    branches: [feature/multi-provider-engine, feature/complete-provider-stack]
   pull_request:
     branches: [main, experimental/provider-hardening]
   workflow_dispatch:
