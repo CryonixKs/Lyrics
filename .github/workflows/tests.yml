@@ -2,7 +2,7 @@ name: Lyrics Feature Tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, experimental/provider-hardening]
   workflow_dispatch:
 
 permissions:
