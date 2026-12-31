@@ -1,13 +1,20 @@
 """Fallback and manual-selection orchestration for lyrics providers."""
 from .lrclib import LRCLibProvider
-from .remote import (\n    BetterLyricsKugouProvider, BetterLyricsPortatoProvider, BetterLyricsProvider,\n)
+from .remote import (
+    BetterLyricsKugouProvider, BetterLyricsPortatoProvider, BetterLyricsProvider,
+)
 
 
 class LyricsProviderManager:
     """Tries providers in priority order and keeps the legacy UI tuple API."""
 
     def __init__(self, providers=None, selected_provider="Auto"):
-        self.providers = list(providers) if providers is not None else [\n            BetterLyricsProvider(),\n            BetterLyricsKugouProvider(),\n            BetterLyricsPortatoProvider(),\n            LRCLibProvider(),\n        ]
+        self.providers = list(providers) if providers is not None else [
+            BetterLyricsProvider(),
+            BetterLyricsKugouProvider(),
+            BetterLyricsPortatoProvider(),
+            LRCLibProvider(),
+        ]
         self.selected_provider = selected_provider
         self.current_provider = None
         self.last_attempts = []
