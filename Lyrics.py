@@ -850,41 +850,59 @@ class LyricsWindow(QWidget):
             self.do(actions[action])
 
     def sync_web_ui(self):
-        """Sincroniza la página con el estado real del reproductor."""
+        """Sincroniza la página con el estado real sin saturar Chromium."""
         if not getattr(self, "_web_loaded", False):
             return
+        now = time.monotonic()
+        if now - getattr(self, "_web_last_sync", 0.0) < 0.12:
+            return
+        self._web_last_sync = now
         track = self.track
         if track:
-            import base64
-            artwork = ("data:image/png;base64," + base64.b64encode(track.art).decode("ascii")
-                       if track.art else "")
-            lyrics = [{"time": float(stamp), "text": str(line)} for stamp, line in self.lines]
-            payload = {
-                "title": track.title, "artist": track.artist,
-                "duration": float(track.duration or 0), "playing": bool(track.playing),
-                "artworkUrl": artwork, "lyrics": lyrics,
-            }
+            track_signature = (track.key, bool(track.playing), hash(track.art) if track.art else None)
+            duration = float(track.duration or 0)
             position = float(track.now())
         else:
-            payload = {"title": "Sin reproducción", "artist": "Abre Spotify y reproduce algo",
-                       "duration": 0, "playing": False, "artworkUrl": "", "lyrics": []}
-            position = 0.0
+            track_signature = None
+            duration = position = 0.0
+
+        scripts = []
+        if track_signature != getattr(self, "_web_last_track_signature", object()):
+            if track:
+                import base64
+                artwork = ("data:image/png;base64," + base64.b64encode(track.art).decode("ascii")
+                           if track.art else "")
+                payload = {"title": track.title, "artist": track.artist,
+                           "duration": duration, "playing": bool(track.playing),
+                           "artworkUrl": artwork, "lyrics": []}
+            else:
+                payload = {"title": "Sin reproducción", "artist": "Abre Spotify y reproduce algo",
+                           "duration": 0, "playing": False, "artworkUrl": "", "lyrics": []}
+            scripts.append("window.LyricsUI.updateTrack(" + json.dumps(payload, ensure_ascii=False) + ");")
+            self._web_last_track_signature = track_signature
+
+        lyrics_signature = tuple(self.lines)
         active = 0
         if self.lines and self.synced and track:
             active = max((i for i, (stamp, _) in enumerate(self.lines)
                           if stamp <= position + self.offset), default=0)
-        encoded = json.dumps(payload, ensure_ascii=False)
-        script = (
-            "if(window.LyricsUI){const d=" + encoded + ";"
-            "window.LyricsUI.updateTrack(d);"
-            "window.LyricsUI.updateLyrics(d.lyrics," + str(active) + ");"
-            "window.LyricsUI.updateProgress({position:" + str(position) +
-            ",duration:" + str(payload["duration"]) + "});"
-            "window.LyricsUI.setMiniMode(" + ("true" if self.mini else "false") + ");"
-            "window.LyricsUI.setPinned(" + ("true" if self.pinned else "false") + ");"
-            "window.LyricsUI.setBlurred(" + ("true" if self.blur else "false") + ");}"
-        )
-        self.web_view.page().runJavaScript(script)
+        lyric_state = (lyrics_signature, active)
+        if lyric_state != getattr(self, "_web_last_lyric_state", None):
+            lines = [{"time": float(stamp), "text": str(line)} for stamp, line in self.lines]
+            scripts.append("window.LyricsUI.updateLyrics(" +
+                           json.dumps(lines, ensure_ascii=False) + "," + str(active) + ");")
+            self._web_last_lyric_state = lyric_state
+
+        scripts.append("window.LyricsUI.updateProgress({position:" + str(position) +
+                       ",duration:" + str(duration) + "});")
+        visual_state = (self.mini, self.pinned, self.blur)
+        if visual_state != getattr(self, "_web_last_visual_state", None):
+            scripts.append("window.LyricsUI.setMiniMode(" + ("true" if self.mini else "false") + ");")
+            scripts.append("window.LyricsUI.setPinned(" + ("true" if self.pinned else "false") + ");")
+            scripts.append("window.LyricsUI.setBlurred(" + ("true" if self.blur else "false") + ");")
+            self._web_last_visual_state = visual_state
+        if scripts:
+            self.web_view.page().runJavaScript("if(window.LyricsUI){" + "".join(scripts) + "}")
 
     def choose_canvas_video(self):
         """Permite elegir un vídeo propio y recuerda su ruta para próximos inicios."""
