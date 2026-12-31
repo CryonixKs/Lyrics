@@ -1,0 +1,234 @@
+/* =========================================================
+   LYRICS · iOS INSPIRED VISUAL LAYER
+   Visual-only overrides: keeps the existing UI and behaviour.
+   ========================================================= */
+:root {
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display",
+    "SF Pro Text", "Segoe UI", sans-serif;
+  --ink: #fbfaff;
+  --muted: #c5bfd2;
+  --soft: #91899f;
+  --violet: #b69aff;
+  --cyan: #a4e9f4;
+  --edge: rgba(255,255,255,.13);
+  --glass: rgba(22,20,31,.68);
+  --radius: 27px;
+}
+body {
+  background:
+    radial-gradient(ellipse at 16% 12%, rgba(125,94,194,.30), transparent 34%),
+    radial-gradient(ellipse at 88% 82%, rgba(69,111,151,.20), transparent 35%),
+    linear-gradient(145deg,#111019 0%,#191523 48%,#0c0d14 100%);
+}
+.lyrics-window {
+  width: min(510px,100%);
+  border: 1px solid rgba(255,255,255,.17);
+  border-radius: 28px;
+  background: rgba(24,22,34,.67);
+  box-shadow: 0 34px 100px rgba(0,0,0,.48),
+    0 8px 30px rgba(0,0,0,.20),
+    inset 0 1px 0 rgba(255,255,255,.10);
+  backdrop-filter: blur(38px) saturate(145%);
+  -webkit-backdrop-filter: blur(38px) saturate(145%);
+}
+.ambient-art {
+  background:
+    radial-gradient(ellipse at 76% 12%,rgba(184,143,255,.35),transparent 36%),
+    radial-gradient(ellipse at 13% 58%,rgba(103,151,222,.22),transparent 42%),
+    linear-gradient(135deg,#382b4d,#151421 58%,#28233d);
+  filter: blur(30px);
+}
+.window-shade {
+  background: linear-gradient(180deg,rgba(8,8,14,.16),rgba(8,8,14,.60));
+}
+.window-bar {
+  min-height: 52px;
+  padding: 0 17px;
+  border-bottom: 1px solid rgba(255,255,255,.075);
+}
+.brand-symbol,.mini-app-mark {
+  border: 1px solid rgba(255,255,255,.15);
+  background: linear-gradient(145deg,rgba(196,169,255,.30),rgba(116,93,168,.16));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.17),0 5px 16px rgba(0,0,0,.18);
+}
+.brand-name { font-size: 13px; letter-spacing:-.35px; font-weight:720; }
+.tool-button,.transport-button,.utility-button {
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: rgba(255,255,255,.055);
+  transition: background .18s ease,transform .18s ease,border-color .18s ease;
+}
+.tool-button:hover,.transport-button:hover,.utility-button:hover {
+  border-color: rgba(255,255,255,.12);
+  background: rgba(255,255,255,.13);
+}
+.tool-button:active,.transport-button:active,.utility-button:active,
+.main-play-button:active,.mini-play-button:active { transform:scale(.94); }
+.tool-button.is-active,.utility-button.is-active {
+  color:#fff;
+  border-color:rgba(190,163,255,.25);
+  background:rgba(174,143,244,.20);
+}
+.track-header { padding: 22px 21px 18px; gap:15px; }
+.album-art {
+  width:76px;
+  height:76px;
+  flex:none;
+  border-radius:19px;
+  border:1px solid rgba(255,255,255,.18);
+  box-shadow:0 10px 25px rgba(0,0,0,.27),inset 0 1px 0 rgba(255,255,255,.15);
+}
+.album-word { letter-spacing:-1.6px; }
+.track-label {
+  color:rgba(226,215,255,.67);
+  letter-spacing:1.55px;
+  font-size:8px;
+  font-weight:750;
+}
+.track-info h1 {
+  margin:4px 0 3px;
+  font-size:clamp(21px,5vw,27px);
+  letter-spacing:-.9px;
+  font-weight:760;
+}
+.track-info p { font-size:12px; color:rgba(239,233,249,.68); }
+.track-menu {
+  width:31px;height:31px;
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:50%;
+  background:rgba(255,255,255,.055);
+}
+.lyrics-area {
+  margin:0 15px;
+  border:1px solid rgba(255,255,255,.065);
+  border-radius:20px;
+  background:rgba(5,5,12,.13);
+}
+.lyrics-lines { padding:20px 17px; }
+.lyric-line {
+  letter-spacing:-.25px;
+  line-height:1.5;
+  transition:opacity .25s ease,transform .25s ease;
+}
+.lyric-past,.lyric-next { color:rgba(235,229,247,.38); }
+.lyric-current {
+  color:#fff;
+  font-size:19px;
+  font-weight:720;
+  letter-spacing:-.55px;
+  text-shadow:0 2px 18px rgba(181,151,255,.20);
+}
+.player-controls { padding:14px 20px 19px; }
+.seek-bar {
+  height:4px;
+  border-radius:10px;
+}
+.seek-bar::-webkit-slider-thumb {
+  width:10px;height:10px;
+  border:2px solid #fff;
+  border-radius:50%;
+  background:#c3aaff;
+  box-shadow:0 1px 7px rgba(0,0,0,.35);
+}
+.time-row { color:rgba(233,226,244,.55); font-size:9px; font-variant-numeric:tabular-nums; }
+.transport-row { gap:24px; }
+.main-play-button,.mini-play-button {
+  border:1px solid rgba(255,255,255,.30);
+  color:#1a1525;
+  background:linear-gradient(145deg,#fff,#d9caff 72%,#bca5f6);
+  box-shadow:0 7px 22px rgba(151,119,222,.25),inset 0 1px 0 #fff;
+}
+.main-play-button:hover,.mini-play-button:hover {
+  background:linear-gradient(145deg,#fff,#e6dcff);
+  transform:scale(1.04);
+}
+.transport-button { color:rgba(255,255,255,.83); }
+.mini-layout { padding:12px 15px 11px; }
+.lyrics-window.mini-mode {
+  width:min(370px,100%);
+  border-radius:22px;
+}
+.mini-lyric { font-size:12px; font-weight:650; letter-spacing:-.15px; }
+.mini-progress-track { height:3px; }
+.mini-progress-track span { background:linear-gradient(90deg,#c6aaff,#9bdff0); }
+.settings-panel {
+  padding:17px 18px 12px;
+  border:1px solid rgba(255,255,255,.14);
+  border-radius:inherit;
+  background:rgba(23,21,33,.94);
+  backdrop-filter:blur(42px) saturate(145%);
+  -webkit-backdrop-filter:blur(42px) saturate(145%);
+}
+.settings-eyebrow { letter-spacing:1.35px; color:rgba(219,207,246,.58); }
+.settings-heading h2 { font-size:22px; letter-spacing:-.8px; }
+.settings-close {
+  width:31px;height:31px;
+  border-radius:50%;
+  background:rgba(255,255,255,.075);
+}
+.settings-tabs {
+  gap:5px;
+  padding:4px;
+  border:1px solid rgba(255,255,255,.075);
+  border-radius:13px;
+  background:rgba(0,0,0,.15);
+}
+.settings-tab {
+  min-height:31px;
+  padding:0 11px;
+  border:1px solid transparent;
+  border-radius:9px;
+  background:transparent;
+  font-size:9px;
+}
+.settings-tab.is-active {
+  border-color:rgba(255,255,255,.11);
+  background:rgba(255,255,255,.13);
+  box-shadow:0 2px 8px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.08);
+}
+.settings-icon {
+  width:34px;height:34px;
+  border-radius:12px;
+  color:#e1d0ff;
+  background:linear-gradient(145deg,rgba(185,158,255,.19),rgba(111,142,201,.09));
+}
+.setting-list,.settings-subsection,.settings-update {
+  border:1px solid rgba(255,255,255,.075);
+  border-radius:14px;
+  background:rgba(255,255,255,.035);
+}
+.setting-row { min-height:51px; padding:9px 12px; }
+.setting-copy strong,.settings-subsection strong,.settings-update strong { font-size:10px; }
+.setting-copy small { font-size:8.5px; }
+.switch-ui {
+  width:34px;height:20px;
+  border:1px solid rgba(255,255,255,.10);
+  background:rgba(255,255,255,.18);
+}
+.switch-ui::after { top:3px;left:3px;width:12px;height:12px; }
+.switch-input:checked + .switch-ui { background:#9d83e9; }
+.switch-input:checked + .switch-ui::after { transform:translateX(14px); }
+.settings-file-button,.settings-action,.settings-select {
+  border:1px solid rgba(198,174,255,.20);
+  border-radius:10px;
+  background:rgba(173,145,235,.13);
+}
+.settings-note,.settings-footnote { line-height:1.6; }
+.settings-footer { padding-top:10px; }
+button:focus-visible,input:focus-visible {
+  outline:2px solid #cbb8ff;
+  outline-offset:3px;
+}
+@media (max-width:420px) {
+  body { padding:9px; }
+  .lyrics-window { border-radius:22px; }
+  .track-header { padding:17px 14px 14px; }
+  .album-art { width:65px;height:65px;border-radius:16px; }
+  .lyrics-area { margin:0 9px; }
+  .player-controls { padding:12px 15px 16px; }
+  .transport-row { gap:17px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:.01ms!important;transition-duration:.01ms!important; }
+}
